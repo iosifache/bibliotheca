@@ -20,7 +20,10 @@
     "format": "prettier --write .",
     "binary": "npm run build && node scripts/binary.mjs",
     "hooks": "git config core.hooksPath .githooks",
-    "test:binary": "node scripts/smoke.mjs"
+    "test:binary": "node scripts/smoke.mjs",
+    "build:demo": "vite build --config vite.demo.config.ts && node scripts/pack-demo.mjs",
+    "test:demo": "npm run build:demo && node scripts/test-demo.mjs",
+    "demo:record": "npm run build && npm run build:demo && node scripts/record.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.3",

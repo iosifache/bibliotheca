@@ -1,0 +1,17 @@
+name: Feature request
+description: Suggest a change for a single-owner artifact server
+body:
+  - type: textarea
+    id: use-case
+    attributes:
+      label: What are you trying to do?
+      description: Describe the workflow and what gets in the way. Use fictional examples.
+    validations:
+      required: true
+  - type: textarea
+    id: change
+    attributes:
+      label: What would help?
+      description: Include any workarounds and how this affects existing shares.
+    validations:
+      required: true

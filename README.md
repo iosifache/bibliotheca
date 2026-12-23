@@ -2,7 +2,27 @@
 
 # Bibliotheca
 
-**Give an AI agent a place to publish work you can open in a browser.** Bibliotheca is a single-owner, self-hosted artifact server. Publish a report from an MCP client, review it with a guest, then replace the file without changing the link or losing the conversation. One process and one data directory are enough.
+**Publish a report from your terminal or AI agent. Send one review link.** When you correct the report, your guest can reopen that link and keep the conversation going.
+
+Bibliotheca is a self-hosted artifact server for one owner. Run a single executable or use Docker Compose. New files are private, and one data directory holds the library.
+
+[![Build](https://github.com/iosifache/bibliotheca/actions/workflows/build.yml/badge.svg)](https://github.com/iosifache/bibliotheca/actions/workflows/build.yml)
+[![Release](https://github.com/iosifache/bibliotheca/actions/workflows/release.yml/badge.svg)](https://github.com/iosifache/bibliotheca/releases)
+[![License](https://img.shields.io/badge/license-Apache_2.0-blue)](LICENSE)
+
+**[Try the offline demo](#read-only-demo)** · [Watch the 30-second tour](assets/demo.mp4) · [Standalone](#standalone) · [Docker Compose](#docker-compose) · [CLI and MCP](#cli-and-mcp)
+
+[![A guest reviews an agent-published report and sees the revision through the original link](assets/demo.webp)](assets/demo.mp4)
+
+## Read-only demo
+
+Download the `bibliotheca-demo` artifact from a successful [Static demo run](https://github.com/iosifache/bibliotheca/actions/workflows/demo.yml), extract it and open `index.html`. Or, with Node.js 26, run `npm ci && npm run build:demo` and open `dist/demo/index.html`. Everything runs locally, with no server or login.
+
+- [Inside a language model](examples/llm.html) · Select a token to explore attention, then change the output temperature.
+- [How TLS 1.3 works](examples/tls.html) · Follow a browser and server through a handshake.
+- [Two catches, one flight](examples/flight-16.md) · Switch between drafts of the SpaceX report and open the sample comments.
+
+The demo uses fixed examples. The video also shows the live server publishing, sharing, replacing and revoking access.
 
 ## Features
 
@@ -16,6 +36,8 @@
 ## Setup
 
 Set a unique `ADMIN_PASSWORD` for the first start. After signing in, use **Access settings** to change it and create tokens. Remove the bootstrap password from the environment after setup. Changing it there later has no effect.
+
+Check `curl -fsS http://localhost:3000/healthz` after starting either installation. Interactive HTML on the live server requires a [separate content hostname](#http-tls-and-reverse-proxies).
 
 ### Docker Compose
 
@@ -50,13 +72,14 @@ Create a named token under **Access settings**. Copy it immediately. The server 
 export BIBLIOTHECA_URL=http://localhost:3000
 read -rs -p 'Access token: ' BIBLIOTHECA_TOKEN
 export BIBLIOTHECA_TOKEN
-bibliotheca publish report.html --title "Weekly report" --slug weekly
-bibliotheca list --search weekly
-bibliotheca replace ID updated.html
-bibliotheca get ID --revision 1 --output original.html
+bibliotheca publish examples/flight-16.md --title "Two catches, one flight" --slug flight-16
+bibliotheca list --search flight-16
+bibliotheca get ID --revision 1 --output original.md
 ```
 
-Replace `ID` with the returned artifact ID. Use `--help` for options. For MCP, copy the JSON from Access settings or configure a Streamable HTTP client with the following settings. Substitute the token using your client's secret store.
+Run these commands from the checkout with the binary on your path. Substitute the returned artifact ID for `ID`. To publish a correction, edit your copy and run `bibliotheca replace ID original.md`. **Anyone with an active link will see the replacement.** Use `--help` for options.
+
+For MCP, copy the JSON from Access settings or configure a Streamable HTTP client with the following settings. Substitute the token using your client's secret store.
 
 ```json
 {
@@ -124,6 +147,8 @@ npm run format:check && npm run lint && npm run typecheck
 npm test && npm run test:browser
 npm run binary && npm run test:binary
 ```
+
+Run `npm run test:demo` for offline desktop and mobile checks. To regenerate the video, animated preview and social image, install FFmpeg with H.264 and animated WebP encoders and run `npm run demo:record`. This uses Chrome and a temporary local server on port 3297. The manual Static demo workflow can publish to GitHub Pages only from public `main` with deployment selected.
 
 The executable is in `dist/`. Send focused pull requests with regression tests. Report security concerns privately as described in [SECURITY.md](SECURITY.md).
 

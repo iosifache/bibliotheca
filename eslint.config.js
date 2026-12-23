@@ -18,7 +18,7 @@ export default tseslint.config(
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {
-    files: ["src/client/**/*.{ts,tsx}"],
+    files: ["src/client/**/*.{ts,tsx}", "demo/**/*.{ts,tsx}"],
     languageOptions: { globals: globals.browser },
     plugins: { "react-hooks": reactHooks, "react-refresh": reactRefresh },
     rules: {
@@ -31,11 +31,11 @@ export default tseslint.config(
     },
   },
   {
-    files: ["src/server/**/*.ts", "*.config.ts", "scripts/*.mjs"],
+    files: ["src/server/**/*.ts", "*.config.ts"],
     languageOptions: { globals: globals.node },
   },
   {
-    files: ["tests/**/*.ts"],
+    files: ["tests/**/*.ts", "scripts/*.mjs"],
     languageOptions: { globals: { ...globals.node, ...globals.browser } },
   },
 );

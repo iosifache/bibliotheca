@@ -1,6 +1,6 @@
 import { isSea, getAsset } from "node:sea";
 import express, { type Request, type Response } from "express";
-import { marked } from "marked";
+import { renderMarkdown } from "./markdown.js";
 import { z } from "zod";
 import type { AppConfig } from "./config.js";
 import {
@@ -51,27 +51,6 @@ function parsed<T>(schema: z.ZodType<T>, value: unknown): T {
   if (!result.success)
     throw new ArtifactError("invalid_request", "Request body is invalid");
   return result.data;
-}
-
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}
-
-function renderMarkdown(value: string): string {
-  let rendered = marked.parse(escapeHtml(value), { async: false }) as string;
-  rendered = rendered
-    .replace(/<a\s+href="[^"]*"[^>]*>/gi, "<span>")
-    .replace(/<\/a>/gi, "</span>")
-    .replace(
-      /<img\s+([^>]*?)src="(?!data:image\/(?:png|jpeg|gif|webp);base64,)[^"]*"([^>]*)>/gi,
-      "",
-    );
-  return `<!doctype html><html><head><meta charset="utf-8"><meta name="referrer" content="no-referrer"><style>body{font:16px/1.65 ui-sans-serif,system-ui,sans-serif;max-width:860px;margin:0 auto;padding:32px;color:#171717;background:#fff}pre,code{font-family:ui-monospace,monospace}pre{overflow:auto;padding:14px;background:#f0f0f0;border-radius:8px}blockquote{border-left:3px solid #a3a3a3;margin-left:0;padding-left:16px;color:#525252}img{max-width:100%}table{border-collapse:collapse}td,th{border:1px solid #d4d4d4;padding:6px 10px}</style></head><body>${rendered}</body></html>`;
 }
 
 const annotationBridge = `<script>(()=>{"use strict";const selectionType="bibliotheca:selection",annotationsType="bibliotheca:annotations";const style=document.createElement("style");style.textContent="mark[data-artifact-annotation]{background:#d4d4d4;color:inherit;border-radius:2px;padding:0 1px;box-shadow:0 0 0 1px rgba(0,0,0,.14)}";document.head.append(style);function capture(){const selection=getSelection();if(!selection||selection.rangeCount!==1||selection.isCollapsed)return;const range=selection.getRangeAt(0);if(!document.body.contains(range.commonAncestorContainer))return;const raw=selection.toString(),quote=raw.trim();if(!quote||quote.length>2000)return;const offset=raw.indexOf(quote);const before=document.createRange();before.selectNodeContents(document.body);before.setEnd(range.startContainer,range.startOffset);const after=document.createRange();after.selectNodeContents(document.body);after.setStart(range.endContainer,range.endOffset);parent.postMessage({type:selectionType,quote,prefix:(before.toString()+raw.slice(0,offset)).slice(-120),suffix:(raw.slice(offset+quote.length)+after.toString()).slice(0,120)},"*")}function clear(){for(const mark of document.querySelectorAll("mark[data-artifact-annotation]")){mark.replaceWith(...mark.childNodes)}document.body.normalize()}function nodes(){const result=[],walker=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT,{acceptNode(node){const parent=node.parentElement;return !parent||parent.closest("script,style,noscript")?NodeFilter.FILTER_REJECT:NodeFilter.FILTER_ACCEPT}});let node;while((node=walker.nextNode()))result.push(node);return result}function locate(text,annotation){let first=-1,from=0;while(true){const index=text.indexOf(annotation.quote,from);if(index<0)return first;first=first<0?index:first;const prefix=text.slice(Math.max(0,index-annotation.prefix.length),index);const suffix=text.slice(index+annotation.quote.length,index+annotation.quote.length+annotation.suffix.length);if(prefix.endsWith(annotation.prefix)&&suffix.startsWith(annotation.suffix))return index;from=index+1}}function highlight(annotation){const textNodes=nodes();let text="",positions=[];for(const node of textNodes){const start=text.length;text+=node.data;positions.push({node,start,end:text.length})}const start=locate(text,annotation);if(start<0)return;const end=start+annotation.quote.length;for(let index=positions.length-1;index>=0;index--){const item=positions[index];if(item.end<=start||item.start>=end)continue;let node=item.node;const localStart=Math.max(start,item.start)-item.start,localEnd=Math.min(end,item.end)-item.start;if(localEnd<node.data.length)node.splitText(localEnd);if(localStart>0)node=node.splitText(localStart);const mark=document.createElement("mark");mark.dataset.artifactAnnotation=annotation.id;node.replaceWith(mark);mark.append(node)}}addEventListener("message",event=>{if(event.source!==parent||event.data?.type!==annotationsType||!Array.isArray(event.data.annotations))return;clear();for(const annotation of event.data.annotations.slice(0,200)){if(annotation&&typeof annotation.id==="string"&&typeof annotation.quote==="string"&&typeof annotation.prefix==="string"&&typeof annotation.suffix==="string")highlight(annotation)}});document.addEventListener("mouseup",()=>setTimeout(capture,0));document.addEventListener("keyup",event=>{if(event.key==="Shift"||event.key.startsWith("Arrow"))setTimeout(capture,0)})})()</script>`;

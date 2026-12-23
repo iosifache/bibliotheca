@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>How TLS 1.3 works</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: #f8f5eb;
+      color: #153f3a;
+      font: 16px/1.55 system-ui;
+    }
+    main {
+      max-width: 980px;
+      margin: auto;
+      padding: clamp(16px, 4vw, 44px);
+    }
+    header,
+    .line,
+    nav {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+    }
+    header,
+    small {
+      font: 600 12px monospace;
+      letter-spacing: 1.5px;
+      text-transform: uppercase;
+    }
+    h1 {
+      font: normal clamp(36px, 5vw, 58px)/1.1 Georgia;
+      margin: 24px 0 12px;
+    }
+    p {
+      margin: 8px 0 20px;
+    }
+    section {
+      margin: 24px 0;
+      background: #fffef9;
+      padding: 20px;
+      border: 1px solid #d2d7ca;
+      border-radius: 14px;
+    }
+    .endpoint {
+      background: #163e39;
+      color: white;
+      border-radius: 6px;
+      padding: 8px 12px;
+      font: 14px monospace;
+    }
+    #flow {
+      margin: 0 36px;
+      border-inline: 2px dashed #b3c6b8;
+      padding: 12px 0;
+    }
+    button {
+      font: inherit;
+      color: inherit;
+      border: 1px solid #b3c6b8;
+      cursor: pointer;
+      border-radius: 7px;
+      background: white;
+      padding: 9px 16px;
+    }
+    #flow button {
+      position: relative;
+      display: block;
+      width: 100%;
+      border: 0;
+      border-radius: 0;
+      background: none;
+      padding: 7px 0;
+      font: 14px monospace;
+      color: #51736a;
+    }
+    #flow button::after {
+      content: "";
+      display: block;
+      background: currentColor;
+      height: 2px;
+      margin-top: 6px;
+    }
+    #flow button::before {
+      content: "";
+      position: absolute;
+      bottom: 3px;
+      right: 0;
+      border-block: 5px solid transparent;
+      border-left: 9px solid;
+    }
+    #flow button.left::before {
+      right: auto;
+      left: 0;
+      transform: rotate(180deg);
+    }
+    #flow button[aria-current="true"] {
+      color: #a64417;
+      background: #ffedce;
+      font-weight: bold;
+    }
+    #flow button:hover {
+      background: #eff4eb;
+    }
+    #next {
+      background: #163e39;
+      color: white;
+    }
+    #phase {
+      color: #a64417;
+    }
+    h2 {
+      margin: 6px 0;
+      font-size: 22px;
+    }
+    footer {
+      font-size: 13px;
+      color: #48665f;
+      border-top: 1px solid #ccd5c9;
+      padding-top: 16px;
+      margin-top: 24px;
+    }
+    @media (max-width: 500px) {
+      #flow {
+        margin: 0 8px;
+      }
+      #flow button {
+        font-size: 12px;
+      }
+    }
+  </style>
+  <main>
+    <header><span>Field notes / 02</span><span>Networking</span></header>
+    <h1>How TLS 1.3 works</h1>
+    <p>
+      Follow a browser opening a fresh HTTPS connection. Select a message to
+      inspect what each side knows.
+    </p>
+    <section>
+      <div class="line">
+        <span class="endpoint">Browser</span
+        ><span class="endpoint">Server</span>
+      </div>
+      <div id="flow"></div>
+    </section>
+    <div aria-live="polite">
+      <small id="phase"></small>
+      <h2></h2>
+      <p id="detail"></p>
+    </div>
+    <nav>
+      <button id="prev">← Back</button><small id="count"></small
+      ><button id="next">Next →</button>
+    </nav>
+    <footer>
+      One full handshake with server authentication and ephemeral key exchange.
+      Related messages are grouped. Resumption, early data and client
+      certificates are omitted. See RFC 8446, sections 2 and 4.
+    </footer>
+  </main>
+  <script>
+    const steps = [
+      [
+        "ClientHello",
+        "Cleartext",
+        "Offer a set of choices",
+        "The browser sends versions, cipher suites, a random value and a public key share. A normal ClientHello also exposes the requested hostname when Encrypted Client Hello is not in use.",
+      ],
+      [
+        "ServerHello",
+        "Cleartext",
+        "Agree on handshake keys",
+        "The server selects TLS 1.3 and a cipher suite and sends its public key share. Both sides can now derive handshake traffic keys from their shared secret and the transcript. The server identity still needs checking.",
+      ],
+      [
+        "Extensions + certificate",
+        "Encrypted handshake",
+        "Check the identity",
+        "The server sends negotiated extensions and its certificate chain. The browser checks the chain against trusted roots, the validity period and the requested hostname. The certificate contains a public key.",
+      ],
+      [
+        "CertificateVerify + Finished",
+        "Encrypted handshake",
+        "Verify the transcript",
+        "The server signs a context-bound transcript hash to prove it holds the certificate’s private key. Its Finished message authenticates the handshake so far. The browser verifies both before proceeding.",
+      ],
+      [
+        "Client Finished",
+        "Encrypted handshake",
+        "Confirm the handshake",
+        "The client sends its own Finished using its handshake key material. The server checks that the client derived the expected secrets and saw the same handshake.",
+      ],
+      [
+        "HTTP request",
+        "Application keys",
+        "Send the first request",
+        "The browser encrypts its HTTP request using application traffic keys. Authenticated encryption protects the content and detects changes. Addresses, sizes and timing can still be visible.",
+      ],
+      [
+        "HTTP response",
+        "Application keys",
+        "Read the response",
+        "The server sends its reply using a separate traffic key for this direction. The browser verifies the authentication tag before handing the response to the page.",
+      ],
+    ];
+    const el = (s) => document.querySelector(s);
+    let current = 0;
+    steps.forEach(([label], i) => {
+      const b = document.createElement("button");
+      b.textContent = label;
+      if ([1, 2, 3, 6].includes(i)) b.className = "left";
+      b.onclick = () => show(i);
+      el("#flow").append(b);
+    });
+    function show(i) {
+      current = (i + steps.length) % steps.length;
+      const [, phase, title, detail] = steps[current];
+      el("#phase").textContent = phase;
+      el("h2").textContent = title;
+      el("#detail").textContent = detail;
+      el("#count").textContent = current + 1 + " / " + steps.length;
+      el("#next").textContent =
+        current === steps.length - 1 ? "Restart ↺" : "Next →";
+      Array.from(el("#flow").children).forEach((b, j) =>
+        b.setAttribute("aria-current", j === current),
+      );
+    }
+    el("#next").onclick = () => show(current + 1);
+    el("#prev").onclick = () => show(current - 1);
+    show(0);
+  </script>
+</html>
