@@ -134,6 +134,18 @@ try {
   }
   await mkdir("assets", { recursive: true });
   await sample.goto(pathToFileURL(resolve("dist/demo/index.html")).href);
+  const enter = sample.getByRole("button", { name: "Sign in" });
+  await expect(sample.getByLabel("Demo password")).toHaveValue(
+    "bibliotheca-demo",
+  );
+  await shot(
+    sample,
+    "DEMO",
+    "Sign in with the prefilled demo password.",
+    2,
+    enter,
+  );
+  await enter.click();
   const frame = sample.frameLocator("iframe");
   await expect(
     frame.getByText("Context flows from left to right"),
@@ -143,7 +155,7 @@ try {
     sample,
     "DEMO",
     "Explore a language model, one token at a time.",
-    1.7,
+    1.4,
     frame.getByRole("button", { name: "cat", exact: true }),
   );
   await frame.getByRole("button", { name: "cat", exact: true }).click();
@@ -151,7 +163,7 @@ try {
     sample,
     "DEMO",
     "Future tokens disappear from the attention weights.",
-    1.7,
+    1.4,
   );
   await sample.getByRole("button", { name: /How TLS/ }).click();
   await frame.getByText("ServerHello", { exact: true }).click();
@@ -174,7 +186,7 @@ try {
     owner,
     "OWNER",
     "Back in the live library, both guides are private.",
-    1.7,
+    1.4,
   );
   const report = await readFile("examples/flight-16.md", "utf8");
   const title = "Two catches, one flight";
@@ -186,7 +198,7 @@ try {
     owner,
     "MCP",
     "An agent publishes a new report. Only the owner can see it.",
-    2.3,
+    2,
     btn(row, "Share " + title),
   );
   await btn(row, "Share " + title).click();
@@ -197,7 +209,7 @@ try {
     owner,
     "OWNER",
     "Allow guest comments and create a review link.",
-    2.2,
+    2,
     create,
   );
   await create.click();
@@ -215,7 +227,7 @@ try {
     guest,
     "GUEST",
     "A reader opens the link without signing in.",
-    2.2,
+    2,
     btn(guest, /Comments/),
   );
   await btn(guest, /Comments/).click();
@@ -235,7 +247,7 @@ try {
     guest,
     "GUEST",
     "“How would we measure whether recovery pays off?”",
-    2.3,
+    2,
     btn(guest, "Post comment"),
   );
   await btn(guest, "Post comment").click();
@@ -247,7 +259,7 @@ try {
     owner,
     "OWNER",
     "The owner sees the question in Bibliotheca.",
-    1.7,
+    1.4,
   );
   await btn(dialog, "Close").click();
   await btn(row, "Replace " + title).click();
@@ -278,7 +290,7 @@ try {
     guest,
     "GUEST",
     "Same link. New analysis. The original conversation is still here.",
-    3.6,
+    3.3,
   );
   await btn(row, "Share " + title).click();
   await btn(dialog, "Revoke").click();

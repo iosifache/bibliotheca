@@ -183,3 +183,14 @@
     min-height: 420px;
   }
 }
+
+@media (max-width: 460px) {
+  .reader header a {
+    display: none;
+  }
+  .reader header button {
+    margin-left: auto;
+    padding-inline: 4px;
+    font-size: 12px;
+  }
+}

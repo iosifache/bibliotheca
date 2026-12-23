@@ -14,7 +14,20 @@ try {
     page.on("request", (r) => {
       if (r.url() !== url && !r.url().startsWith("data:")) errors.push(r.url());
     });
-    await page.goto(url);
+    await page.goto(url + "#llm");
+    const password = page.getByLabel("Demo password");
+    const enter = page.getByRole("button", { name: "Sign in" });
+    await expect(password).toHaveValue("bibliotheca-demo");
+    await expect(password).toHaveAttribute("type", "password");
+    await expect(page.locator("iframe")).toHaveCount(0);
+    if (width === 390) {
+      await password.fill("wrong");
+      await enter.click();
+      await expect(page.getByRole("alert")).toBeVisible();
+      await expect(page.locator("iframe")).toHaveCount(0);
+      await password.fill("bibliotheca-demo");
+      await password.press("Enter");
+    } else await enter.click();
     const frame = page.frameLocator("iframe");
     await frame.getByRole("button", { name: "cat", exact: true }).click();
     await expect(frame.locator(".column").filter({ hasText: "×" })).toHaveCount(
@@ -43,6 +56,12 @@ try {
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth),
     ).toBeLessThanOrEqual(width);
+    await page.getByRole("button", { name: "Sign out" }).click();
+    await expect(password).toHaveValue("bibliotheca-demo");
+    await enter.click();
+    await expect(frame.getByText("What to watch next")).toBeVisible();
+    await page.reload();
+    await expect(enter).toBeVisible();
     expect(errors).toEqual([]);
     await page.close();
     console.log("Offline demo verified at " + width + "px");

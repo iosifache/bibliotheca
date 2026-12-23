@@ -6,6 +6,7 @@ test("the signed-out catalog provides standalone and Apple Home Screen icons", a
 }) => {
   await page.goto("/");
   await expect(page.getByLabel("Admin password")).toBeVisible();
+  await expect(page.getByLabel("Admin password")).toHaveValue("");
   await page
     .locator('img[src="/bibliotheca.svg"]')
     .evaluate((image: HTMLImageElement) => image.decode());

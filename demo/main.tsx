@@ -1,3 +1,4 @@
+import { LoginForm } from "@/components/LoginForm";
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -15,7 +16,34 @@ import "./reader.css";
 import logo from "../public/bibliotheca.svg?inline";
 import { catalog, preview } from "./catalog";
 
-export default function Reader() {
+const samplePassword = "bibliotheca-demo";
+
+export default function Demo() {
+  const [signedIn, setSignedIn] = useState(false);
+  if (!signedIn)
+    return (
+      <LoginForm
+        logo={logo}
+        label="Demo password"
+        initialPassword={samplePassword}
+        description={
+          <>
+            Read-only demo · The password is filled in for you.
+            <br />
+            Select <strong>Sign in</strong> to explore the sample library.
+          </>
+        }
+        signIn={(password) => {
+          if (password !== samplePassword)
+            throw new Error("Use the demo password “" + samplePassword + "”.");
+          setSignedIn(true);
+        }}
+      />
+    );
+  return <Reader onSignOut={() => setSignedIn(false)} />;
+}
+
+function Reader({ onSignOut }: { onSignOut: () => void }) {
   const [item, select] = useState(
     catalog.find((i) => i.slug === location.hash.slice(1)) ?? catalog[0],
   );
@@ -40,6 +68,9 @@ export default function Reader() {
         <a href="https://github.com/iosifache/bibliotheca">
           GitHub <ArrowUpRight size={15} />
         </a>
+        <Button variant="ghost" size="sm" onClick={onSignOut}>
+          Sign out
+        </Button>
       </header>
       <div className="layout">
         <aside>
@@ -141,4 +172,4 @@ export default function Reader() {
     </div>
   );
 }
-createRoot(document.getElementById("root")!).render(<Reader />);
+createRoot(document.getElementById("root")!).render(<Demo />);

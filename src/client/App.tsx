@@ -1,3 +1,4 @@
+import { LoginForm } from "@/components/LoginForm";
 import {
   useCallback,
   useEffect,
@@ -174,74 +175,6 @@ function sizeLabel(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
-}
-
-function Login({
-  onAuthenticated,
-}: {
-  onAuthenticated: (csrfToken: string) => void;
-}) {
-  const [password, setPassword] = useState("");
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-  async function submit(event: FormEvent) {
-    event.preventDefault();
-    setBusy(true);
-    setError("");
-    try {
-      const data = await parseResponse<{ csrfToken: string }>(
-        await fetch("/api/login", {
-          method: "POST",
-          credentials: "same-origin",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ password }),
-        }),
-      );
-      onAuthenticated(data.csrfToken);
-    } catch (requestError) {
-      setError(
-        requestError instanceof Error ? requestError.message : "Sign-in failed",
-      );
-    } finally {
-      setBusy(false);
-    }
-  }
-  return (
-    <main className="grid min-h-screen place-items-center p-4">
-      <Card className="w-full max-w-md border-slate-300/80 bg-white/90 shadow-2xl backdrop-blur">
-        <CardHeader className="space-y-4 text-center">
-          <img src="/bibliotheca.svg" alt="" className="mx-auto size-16" />
-          <div>
-            <CardTitle className="text-2xl">Bibliotheca</CardTitle>
-            <CardDescription className="mt-2">
-              Sign in to manage private files and sharing.
-            </CardDescription>
-          </div>
-        </CardHeader>
-        <CardContent>
-          <form onSubmit={submit} className="grid gap-4">
-            <label className="field-label">
-              Admin password
-              <Input
-                type="password"
-                autoComplete="current-password"
-                value={password}
-                onChange={(event) => setPassword(event.target.value)}
-                required
-                autoFocus
-              />
-            </label>
-            {error && (
-              <p role="alert" className="text-sm text-destructive">
-                {error}
-              </p>
-            )}
-            <Button disabled={busy}>{busy ? "Signing in…" : "Sign in"}</Button>
-          </form>
-        </CardContent>
-      </Card>
-    </main>
-  );
 }
 
 function FormDialog({
@@ -1391,9 +1324,18 @@ export default function App() {
     );
   if (auth === "guest")
     return (
-      <Login
-        onAuthenticated={(token) => {
-          setCsrfToken(token);
+      <LoginForm
+        signIn={async (password) => {
+          const data = await parseResponse<{ csrfToken: string }>(
+            await fetch("/api/login", {
+              method: "POST",
+              credentials: "same-origin",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ password }),
+            }),
+          );
+          setCsrfToken(data.csrfToken);
+
           setAuth("authenticated");
         }}
       />

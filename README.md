@@ -16,7 +16,7 @@ Bibliotheca is a self-hosted artifact server for one owner. Run a single executa
 
 ## Read-only demo
 
-Download the `bibliotheca-demo` artifact from a successful [Static demo run](https://github.com/iosifache/bibliotheca/actions/workflows/demo.yml), extract it and open `index.html`. Or, with Node.js 26, run `npm ci && npm run build:demo` and open `dist/demo/index.html`. Everything runs locally, with no server or login.
+Download the `bibliotheca-demo` artifact from a successful [Static demo run](https://github.com/iosifache/bibliotheca/actions/workflows/demo.yml), extract it and open `index.html`. Or, with Node.js 26, run `npm ci && npm run build:demo` and open `dist/demo/index.html`. Select **Sign in** with the prefilled demo password (`bibliotheca-demo`). The check runs locally and applies only to the read-only demo. Signing out or refreshing returns you to the login screen.
 
 - [Inside a language model](examples/llm.html) · Select a token to explore attention, then change the output temperature.
 - [How TLS 1.3 works](examples/tls.html) · Follow a browser and server through a handshake.
