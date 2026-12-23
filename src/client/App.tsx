@@ -2,6 +2,8 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
+  useLayoutEffect,
   useState,
   type FormEvent,
   type ReactNode,
@@ -1225,8 +1227,17 @@ export default function App() {
     [csrfToken],
   );
 
+  // A mutation started before a search edit must refresh the current filters.
+  const filters = useRef({ search, folderFilter });
+  const generation = useRef(0);
+  useLayoutEffect(() => {
+    filters.current = { search, folderFilter };
+    generation.current++;
+  }, [search, folderFilter, auth]);
   const refresh = useCallback(async () => {
     if (auth !== "authenticated") return;
+    const current = ++generation.current;
+    const { search, folderFilter } = filters.current;
     setLoading(true);
     try {
       const query = new URLSearchParams();
@@ -1236,17 +1247,19 @@ export default function App() {
         api(`/api/artifacts?${query}`) as Promise<{ artifacts: Artifact[] }>,
         api("/api/folders") as Promise<{ folders: FolderRecord[] }>,
       ]);
+      if (current !== generation.current) return;
       setArtifacts(artifactData.artifacts);
       setFolders(folderData.folders);
     } catch (error) {
-      setNotice(error instanceof Error ? error.message : "Refresh failed");
+      if (current === generation.current)
+        setNotice(error instanceof Error ? error.message : "Refresh failed");
     } finally {
-      setLoading(false);
+      if (current === generation.current) setLoading(false);
     }
-  }, [api, auth, folderFilter, search]);
+  }, [api, auth]);
   useEffect(() => {
     void refresh();
-  }, [refresh]);
+  }, [refresh, folderFilter, search]);
 
   const refreshDetails = useCallback(async () => {
     if (!detailArtifact) return;
@@ -1406,7 +1419,7 @@ export default function App() {
             title="Access settings"
           >
             <Link2 className="h-4 w-4" />
-            Connect
+            <span className="hidden sm:inline">Access settings</span>
           </Button>
           <Button
             variant="ghost"
