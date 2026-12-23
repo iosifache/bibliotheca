@@ -33,6 +33,42 @@ The demo uses fixed examples. The video also shows the live server publishing, s
 
 **Out of scope** is multi-user account management, arbitrary server-side code execution, remote URL imports, multi-file websites and package registries.
 
+## How Bibliotheca compares
+
+Choose Bibliotheca if one person owns the library and guests only need a review link. The standalone executable bundles the UI, runtime and SQLite. Back up one directory to keep files, revisions and conversations together.
+
+| Feature                                | [Bibliotheca][bibliotheca-snapshot]      | [Artifact Server][artifact-server-snapshot]              | [Open Artifacts][open-artifacts-snapshot]            |
+| -------------------------------------- | ---------------------------------------- | -------------------------------------------------------- | ---------------------------------------------------- |
+| Access model                           | One owner and guests                     | Local owner or private team                              | Organizations, teams and roles                       |
+| Getting started                        | **Single executable** or Compose         | Portable Node.js package or Compose                      | Interactive runner or Compose                        |
+| Storage                                | SQLite and local files                   | SQLite and local files, or PostgreSQL and object storage | PostgreSQL and S3-compatible storage for attachments |
+| Agent publishing                       | CLI and MCP                              | CLI and MCP                                              | CLI and MCP                                          |
+| Artifact packaging                     | Single, self-contained files             | Files or directories                                     | Documents with managed attachments                   |
+| Sharing and review                     | Revocable links, optional guest comments | [Version-specific reviews and annotations][review-mode]  | Team, public, password-protected and expiring links  |
+| Version history                        | Retrieve earlier revisions               | Compare versions                                         | Compare and restore snapshots                        |
+| License                                | Apache-2.0                               | Apache-2.0 or MIT                                        | MIT                                                  |
+| Lines of code                          | **10,359**                               | 163,048                                                  | 30,453                                               |
+| Non-merge commits, Nov 24–Dec 23, 2026 | 7                                        | 110                                                      | 1                                                    |
+
+[bibliotheca-snapshot]: https://github.com/iosifache/bibliotheca/tree/c095b580f75f2c1156a930bf2d7d321617993189
+[artifact-server-snapshot]: https://github.com/plannotator/artifact-server/tree/f26dadd034c9d21391dd2f46f764d3e6087f82ea
+[open-artifacts-snapshot]: https://github.com/emaxe/open-artifacts/tree/f1b9280913ac6cdf9782e54159506031e36f459c
+[review-mode]: https://github.com/plannotator/artifact-server/blob/f26dadd034c9d21391dd2f46f764d3e6087f82ea/docs/review-mode.md
+
+At the linked snapshots, Artifact Server had **15.7×** and Open Artifacts **2.9×** as many lines as Bibliotheca. The counts include tests, examples and deployment code across each repository, so they reflect differences in scope. All seven Bibliotheca commits landed on the import day. This 30-day window is too short to compare long-term maintenance.
+
+<details>
+<summary>Reproduce the comparison</summary>
+
+Run these commands at each linked commit with [cloc 2.06](https://github.com/AlDanial/cloc/releases/tag/v2.06). Use the code column in the total row. Blank lines and comments are excluded.
+
+```sh
+cloc --vcs=git --include-ext=ts,tsx,js,jsx,mjs,cjs,css,sql,html --timeout 0
+git rev-list --count --no-merges --since-as-filter=2026-11-24T00:00:00Z --until=2026-12-23T23:59:59Z HEAD
+```
+
+</details>
+
 ## Setup
 
 Set a unique `ADMIN_PASSWORD` for the first start. After signing in, use **Access settings** to change it and create tokens. Remove the bootstrap password from the environment after setup. Changing it there later has no effect.
