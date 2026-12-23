@@ -2,6 +2,7 @@ import { spawn, execFileSync } from "node:child_process";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { mkdtempSync, writeFileSync, rmSync, cpSync } from "node:fs";
+import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { resolve, join } from "node:path";
 import { once } from "node:events";
@@ -12,7 +13,15 @@ const exe = resolve(
   "dist/bibliotheca" + (process.platform === "win32" ? ".exe" : ""),
 );
 const cwd = mkdtempSync(join(tmpdir(), "bibliotheca-"));
-const url = "http://127.0.0.1:39271";
+// Parallel test runs must never send their bootstrap tokens to each other's servers.
+const probe = createServer();
+probe.listen(0, "127.0.0.1");
+await once(probe, "listening");
+const port = String(probe.address().port);
+const url = "http://127.0.0.1:" + port;
+const closed = once(probe, "close");
+probe.close();
+await closed;
 const token = randomBytes(32).toString("hex");
 const env = {
   ...process.env,
@@ -26,19 +35,15 @@ delete env.SHARE_TOKEN_ENCRYPTION_KEY;
 const cli = (...args) =>
   execFileSync(exe, args, { cwd, env, timeout: 20000, encoding: "utf8" });
 async function start(bootstrap) {
-  const child = spawn(
-    exe,
-    ["serve", "--host", "127.0.0.1", "--port", "39271"],
-    {
-      cwd,
-      env: {
-        ...env,
-        ADMIN_PASSWORD: bootstrap ? randomBytes(24).toString("hex") : "",
-        MCP_BEARER_TOKEN: bootstrap ? token : "",
-      },
-      stdio: "inherit",
+  const child = spawn(exe, ["serve", "--host", "127.0.0.1", "--port", port], {
+    cwd,
+    env: {
+      ...env,
+      ADMIN_PASSWORD: bootstrap ? randomBytes(24).toString("hex") : "",
+      MCP_BEARER_TOKEN: bootstrap ? token : "",
     },
-  );
+    stdio: "inherit",
+  });
   try {
     for (let i = 0; i < 100; i++) {
       if (child.exitCode !== null) throw Error("Startup failed");
