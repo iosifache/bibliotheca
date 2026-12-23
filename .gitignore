@@ -1,0 +1,16 @@
+node_modules/
+dist/
+.pi/
+.env
+data/
+.playwright-report/
+playwright-report/
+test-results/
+.playwright-data/
+*.log
+.DS_Store
+
+.env.*
+!.env.example
+*.sqlite*
+*.key

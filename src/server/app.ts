@@ -1,0 +1,159 @@
+import express from "express";
+import cookieParser from "cookie-parser";
+import { isSea, getAssetKeys, getAsset } from "node:sea";
+import fs from "node:fs";
+import path from "node:path";
+import type { Server } from "node:http";
+import type { AppConfig } from "./config.js";
+import { originHost } from "./config.js";
+import { openDatabase } from "./database.js";
+import { ArtifactRepository } from "./artifacts.js";
+import { AdminSessionService } from "./auth.js";
+import { CommentRepository, SharingService } from "./sharing.js";
+import { adminCsp, commonHeaders, errorHandler } from "./http.js";
+import { createAdminApi } from "./admin-routes.js";
+import { createContentApp } from "./content-routes.js";
+import { createMcpRouter } from "./mcp.js";
+import { ExecutorUploadService } from "./uploads.js";
+
+export async function createApplication(config: AppConfig) {
+  const database = openDatabase(config.dataDirectory);
+  const artifacts = new ArtifactRepository(database, config);
+  await artifacts.initialize();
+  const sessions = new AdminSessionService(database, config);
+  const sharing = new SharingService(database, config, artifacts);
+  const comments = new CommentRepository(database, artifacts);
+  const uploads = new ExecutorUploadService(database, config, artifacts);
+  await uploads.initialize();
+
+  const main = express();
+  main.disable("x-powered-by");
+  if (config.trustProxy)
+    main.set("trust proxy", "loopback, linklocal, uniquelocal");
+  main.use(commonHeaders);
+  main.use(cookieParser());
+
+  const admin = express();
+  admin.disable("x-powered-by");
+  admin.use(adminCsp(config));
+  admin.get("/healthz", (_request, response) =>
+    response.json({ status: "ok" }),
+  );
+  admin.put("/uploads/:uploadId", (req, res, next) => {
+    const caller = sessions.authenticateBearer(req.get("authorization"));
+    if (!caller) {
+      res.status(401).end();
+      return;
+    }
+    return uploads.forCaller(caller).putHandler()(req, res, next);
+  });
+  admin.use(
+    "/api",
+    createAdminApi({ config, artifacts, sessions, sharing, comments }),
+  );
+  admin.use("/mcp", createMcpRouter({ config, artifacts, uploads, sessions }));
+
+  const clientDirectory = path.resolve("dist/client");
+  if (isSea()) {
+    const assets = new Set(getAssetKeys());
+    admin.get(/.*/, (req, res, next) => {
+      const key = req.path.slice(1) || "index.html";
+      if (!assets.has(key)) {
+        next();
+        return;
+      }
+      res.type(path.extname(key)).send(Buffer.from(getAsset(key)));
+    });
+  } else if (fs.existsSync(clientDirectory)) {
+    admin.use(
+      express.static(clientDirectory, {
+        index: false,
+        maxAge: "1h",
+        immutable: false,
+      }),
+    );
+    admin.use((request, response, next) => {
+      if (
+        request.method !== "GET" ||
+        request.path.startsWith("/api/") ||
+        request.path.startsWith("/a/") ||
+        request.path === "/share-shell.js" ||
+        request.path === "/mcp"
+      ) {
+        next();
+        return;
+      }
+      response.sendFile("index.html", { root: clientDirectory });
+    });
+  }
+  admin.use((_request, response) =>
+    response
+      .status(404)
+      .json({ error: { code: "not_found", message: "Not found" } }),
+  );
+
+  const content = createContentApp({ config, artifacts, sharing, comments });
+
+  const adminHost = originHost(config.adminOrigin);
+  const contentHost = originHost(config.contentOrigin);
+  main.use((request, response, next) => {
+    const host = request.headers.host?.toLowerCase();
+    const forwardedHost = request.get("x-forwarded-host")?.toLowerCase();
+    if (forwardedHost && forwardedHost !== host) {
+      response
+        .status(421)
+        .json({ error: { code: "unknown_host", message: "Unknown host" } });
+      return;
+    }
+    if (
+      host === contentHost &&
+      (adminHost !== contentHost ||
+        request.path.startsWith("/a/") ||
+        request.path === "/share-shell.js")
+    ) {
+      content(request, response, next);
+      return;
+    }
+    if (host === adminHost) {
+      admin(request, response, next);
+      return;
+    }
+
+    response
+      .status(421)
+      .json({ error: { code: "unknown_host", message: "Unknown host" } });
+  });
+  main.use(errorHandler);
+
+  const cleanupTimer = setInterval(
+    () => {
+      sessions.deleteExpired();
+      sharing.deleteExpired();
+      uploads.deleteExpired();
+    },
+    60 * 60 * 1000,
+  );
+  cleanupTimer.unref();
+
+  let server: Server | undefined;
+  return {
+    app: main,
+    database,
+    artifacts,
+    sessions,
+    sharing,
+    comments,
+    uploads,
+    setServer(value: Server) {
+      server = value;
+    },
+    async close() {
+      clearInterval(cleanupTimer);
+      if (server?.listening)
+        await new Promise<void>((resolve, reject) =>
+          server!.close((error) => (error ? reject(error) : resolve())),
+        );
+      database.close();
+    },
+  };
+}

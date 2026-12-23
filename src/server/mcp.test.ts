@@ -1,0 +1,449 @@
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { createHash } from "node:crypto";
+import fs from "node:fs/promises";
+import net from "node:net";
+import os from "node:os";
+import path from "node:path";
+import type { AppConfig } from "./config.js";
+import { createApplication } from "./app.js";
+
+async function freePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const server = net.createServer();
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      const address = server.address();
+      const port = typeof address === "object" && address ? address.port : 0;
+      server.close((error) => (error ? reject(error) : resolve(port)));
+    });
+  });
+}
+
+let directory: string;
+let application: Awaited<ReturnType<typeof createApplication>>;
+let port: number;
+let adminOrigin: string;
+let serverOrigin: string;
+
+beforeEach(async () => {
+  directory = await fs.mkdtemp(path.join(os.tmpdir(), "artifact-mcp-"));
+  port = await freePort();
+  adminOrigin = `https://admin.localhost:${port}`;
+  serverOrigin = `http://admin.localhost:${port}`;
+  const config: AppConfig = {
+    port,
+    dataDirectory: directory,
+    adminOrigin: new URL(adminOrigin),
+    contentOrigin: new URL(`https://content.localhost:${port}`),
+    adminPassword: "password",
+    mcpBearerToken: "valid-mcp-token",
+    encryptionKey: Buffer.alloc(32, 3),
+    uploadLimitBytes: 1024 * 1024,
+    storageLimitBytes: 4 * 1024 * 1024,
+    sessionTtlSeconds: 3600,
+    shareSessionTtlSeconds: 3600,
+    cookieSecure: false,
+    trustProxy: false,
+  };
+  application = await createApplication(config);
+  const server = application.app.listen(port, "127.0.0.1");
+  application.setServer(server);
+  await new Promise<void>((resolve, reject) => {
+    server.once("listening", resolve);
+    server.once("error", reject);
+  });
+});
+
+afterEach(async () => {
+  await application.close();
+  await fs.rm(directory, { recursive: true, force: true });
+});
+
+function responseJson(result: {
+  content?: Array<{ type: string; text?: string }>;
+}) {
+  const text = result.content?.find((entry) => entry.type === "text")?.text;
+  return JSON.parse(text ?? "null") as Record<string, unknown>;
+}
+
+describe("MCP Streamable HTTP", () => {
+  it("supports list, get, and private publish through the standard SDK client", async () => {
+    const client = new Client({
+      name: "bibliotheca-test",
+      version: "1.0.0",
+    });
+    const transport = new StreamableHTTPClientTransport(
+      new URL(`${serverOrigin}/mcp`),
+      {
+        requestInit: { headers: { Authorization: "Bearer valid-mcp-token" } },
+      },
+    );
+    await client.connect(transport);
+    try {
+      const tools = await client.listTools();
+      expect(tools.tools.map((tool) => tool.name).sort()).toEqual([
+        "get",
+        "get_metadata",
+        "get_upload_status",
+        "list",
+        "prepare_replace",
+        "prepare_upload",
+        "publish",
+        "rename",
+      ]);
+
+      const published = responseJson(
+        await client.callTool({
+          name: "publish",
+          arguments: {
+            title: "Published by agent",
+            slug: "published-by-agent",
+            filename: "agent.md",
+            contentBase64: Buffer.from(
+              "# Agent content\nprivate by default",
+            ).toString("base64"),
+          },
+        }),
+      );
+      expect(published.private).toBe(true);
+      expect(published.adminUrl).toBe(`${adminOrigin}/?view=${published.id}`);
+
+      const listed = responseJson(
+        await client.callTool({
+          name: "list",
+          arguments: { search: "Agent content" },
+        }),
+      );
+      const listedArtifacts = listed.artifacts as Array<{
+        id: string;
+        shared: boolean;
+      }>;
+      expect(listedArtifacts).toHaveLength(1);
+      expect(listedArtifacts[0]).toMatchObject({
+        id: published.id,
+        shared: false,
+      });
+
+      const fetched = responseJson(
+        await client.callTool({ name: "get", arguments: { id: published.id } }),
+      );
+      expect(fetched.text).toContain("private by default");
+      expect((fetched.artifact as { shared: boolean }).shared).toBe(false);
+    } finally {
+      await client.close();
+    }
+  });
+
+  it("prepares idempotent executor uploads, verifies bytes, and exposes metadata", async () => {
+    const client = new Client({
+      name: "bibliotheca-upload-test",
+      version: "1.0.0",
+    });
+    const transport = new StreamableHTTPClientTransport(
+      new URL(`${serverOrigin}/mcp`),
+      {
+        requestInit: { headers: { Authorization: "Bearer valid-mcp-token" } },
+      },
+    );
+    await client.connect(transport);
+    try {
+      const header = Buffer.from("# Skiff tutorial\nexecutor-local bytes\n");
+      const contents = Buffer.concat([
+        header,
+        Buffer.alloc(69_120 - header.length, 0x61),
+      ]);
+      expect(contents).toHaveLength(69_120);
+      const sha256 = createHash("sha256").update(contents).digest("hex");
+      const preparationArguments = {
+        title: "Skiff tutorial",
+        slug: "skiff-tutorial",
+        filename: "skiff.md",
+        sizeBytes: contents.length,
+        sha256,
+        idempotencyKey: "executor-job-42",
+      };
+      const prepared = responseJson(
+        await client.callTool({
+          name: "prepare_upload",
+          arguments: preparationArguments,
+        }),
+      ) as {
+        uploadId: string;
+        status: string;
+        uploadUrl: string;
+        expiresAt: string;
+        method: string;
+        headers: Record<string, string>;
+      };
+      expect(prepared.status).toBe("pending");
+      const lifetime = Date.parse(prepared.expiresAt) - Date.now();
+      expect(lifetime).toBeGreaterThan(59 * 60 * 1000);
+      expect(lifetime).toBeLessThanOrEqual(60 * 60 * 1000);
+      expect(prepared.method).toBe("PUT");
+      expect(prepared.headers).toEqual({
+        "Content-Type": "application/octet-stream",
+      });
+      const credentialUrl = new URL(prepared.uploadUrl);
+      expect(credentialUrl.protocol).toBe("https:");
+      expect(credentialUrl.username).toBe("");
+      expect(credentialUrl.password).toBe("");
+
+      const recoveredPending = responseJson(
+        await client.callTool({
+          name: "prepare_upload",
+          arguments: preparationArguments,
+        }),
+      );
+      expect(recoveredPending).toMatchObject({
+        uploadId: prepared.uploadId,
+        uploadUrl: prepared.uploadUrl,
+        status: "pending",
+      });
+
+      const conflicting = responseJson(
+        await client.callTool({
+          name: "prepare_upload",
+          arguments: { ...preparationArguments, title: "Different title" },
+        }),
+      );
+      expect(conflicting.error).toMatchObject({
+        code: "idempotency_conflict",
+      });
+
+      const authorization = "Bearer valid-mcp-token";
+      credentialUrl.protocol = "http:";
+      const other = application.sessions.addToken("other");
+      const denied = await fetch(credentialUrl, {
+        method: "PUT",
+        headers: {
+          Authorization: "Bearer " + other.bearerToken,
+          "Content-Type": "application/octet-stream",
+        },
+        body: contents,
+      });
+      expect(denied.status).toBe(404);
+      const upload = await fetch(credentialUrl, {
+        method: "PUT",
+        headers: {
+          Authorization: authorization,
+          "Content-Type": "application/octet-stream",
+          "Content-Length": String(contents.length),
+        },
+        body: contents,
+      });
+      expect(upload.status).toBe(201);
+      const committed = (await upload.json()) as {
+        artifactId: string;
+        privateUrl: string;
+        sizeBytes: number;
+        sha256: string;
+      };
+      expect(committed).toMatchObject({
+        privateUrl: `${adminOrigin}/?view=${committed.artifactId}`,
+        sizeBytes: contents.length,
+        sha256,
+      });
+
+      const stored = application.artifacts.getArtifact(committed.artifactId)!;
+      expect(await application.artifacts.readArtifactFile(stored)).toEqual(
+        contents,
+      );
+      expect(stored.shared).toBe(false);
+
+      const metadata = responseJson(
+        await client.callTool({
+          name: "get_metadata",
+          arguments: { id: committed.artifactId },
+        }),
+      );
+      expect(metadata).toMatchObject({
+        id: committed.artifactId,
+        slug: "skiff-tutorial",
+        visibility: "private",
+        privateUrl: committed.privateUrl,
+        sizeBytes: contents.length,
+        sha256,
+      });
+      expect(metadata).not.toHaveProperty("contentBase64");
+      expect(metadata).not.toHaveProperty("text");
+
+      const status = responseJson(
+        await client.callTool({
+          name: "get_upload_status",
+          arguments: { uploadId: prepared.uploadId },
+        }),
+      );
+      expect(status).toMatchObject({
+        uploadId: prepared.uploadId,
+        status: "committed",
+        artifactId: committed.artifactId,
+        sha256,
+      });
+      expect(status).not.toHaveProperty("uploadUrl");
+
+      const recoveredCommitted = responseJson(
+        await client.callTool({
+          name: "prepare_upload",
+          arguments: preparationArguments,
+        }),
+      );
+      expect(recoveredCommitted).toMatchObject({
+        uploadId: prepared.uploadId,
+        status: "committed",
+        artifactId: committed.artifactId,
+      });
+      expect(recoveredCommitted).not.toHaveProperty("uploadUrl");
+
+      const reuse = await fetch(credentialUrl, {
+        method: "PUT",
+        headers: {
+          Authorization: authorization,
+          "Content-Type": "application/octet-stream",
+          "Content-Length": String(contents.length),
+        },
+        body: contents,
+      });
+      expect(reuse.status).toBe(409);
+    } finally {
+      await client.close();
+    }
+  });
+
+  it("does not commit uploads with mismatched bytes or unauthorized folders", async () => {
+    const client = new Client({
+      name: "bibliotheca-upload-failure-test",
+      version: "1.0.0",
+    });
+    const transport = new StreamableHTTPClientTransport(
+      new URL(`${serverOrigin}/mcp`),
+      {
+        requestInit: { headers: { Authorization: "Bearer valid-mcp-token" } },
+      },
+    );
+    await client.connect(transport);
+    try {
+      const expected = Buffer.from("expected");
+      const sha256 = createHash("sha256").update(expected).digest("hex");
+      const prepared = responseJson(
+        await client.callTool({
+          name: "prepare_upload",
+          arguments: {
+            title: "Mismatch",
+            slug: "mismatch",
+            filename: "mismatch.md",
+            sizeBytes: expected.length,
+            sha256,
+            idempotencyKey: "mismatch-1",
+          },
+        }),
+      ) as { uploadId: string; uploadUrl: string };
+      const credentialUrl = new URL(prepared.uploadUrl);
+      const authorization = "Bearer valid-mcp-token";
+      credentialUrl.protocol = "http:";
+      const mismatch = await fetch(credentialUrl, {
+        method: "PUT",
+        headers: {
+          Authorization: authorization,
+          "Content-Type": "application/octet-stream",
+          "Content-Length": String(expected.length),
+        },
+        body: Buffer.from("differed"),
+      });
+      expect(mismatch.status).toBe(422);
+      expect(application.artifacts.getArtifactBySlug("mismatch")).toBeNull();
+      const status = responseJson(
+        await client.callTool({
+          name: "get_upload_status",
+          arguments: { uploadId: prepared.uploadId },
+        }),
+      );
+      expect(status).toMatchObject({ status: "pending" });
+
+      const unauthorizedFolder = responseJson(
+        await client.callTool({
+          name: "prepare_upload",
+          arguments: {
+            title: "Unauthorized folder",
+            slug: "unauthorized-folder",
+            filename: "folder.md",
+            folderId: "00000000-0000-4000-8000-000000000000",
+            sizeBytes: expected.length,
+            sha256,
+            idempotencyKey: "folder-1",
+          },
+        }),
+      );
+      expect(unauthorizedFolder.error).toMatchObject({
+        code: "folder_not_found",
+      });
+    } finally {
+      await client.close();
+    }
+  });
+
+  it("rejects missing or invalid bearer credentials and invalid origins", async () => {
+    const body = JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "initialize",
+      params: {
+        protocolVersion: "2025-03-26",
+        capabilities: {},
+        clientInfo: { name: "test", version: "1" },
+      },
+    });
+    const missing = await fetch(`${serverOrigin}/mcp`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body,
+    });
+    expect(missing.status).toBe(401);
+    const invalid = await fetch(`${serverOrigin}/mcp`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: "Bearer invalid",
+      },
+      body,
+    });
+    expect(invalid.status).toBe(401);
+    const wrongOrigin = await fetch(`${serverOrigin}/mcp`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: "Bearer valid-mcp-token",
+        Origin: "https://attacker.example",
+      },
+      body,
+    });
+    expect(wrongOrigin.status).toBe(403);
+    const nullOrigin = await fetch(`${serverOrigin}/mcp`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: "Bearer valid-mcp-token",
+        Origin: "null",
+      },
+      body,
+    });
+    expect(nullOrigin.status).toBe(403);
+
+    const login = await fetch(`${serverOrigin}/api/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Origin: adminOrigin },
+      body: JSON.stringify({ password: "password" }),
+    });
+    expect(login.status).toBe(200);
+    const browserSessionOnly = await fetch(`${serverOrigin}/mcp`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Cookie: login.headers.get("set-cookie") ?? "",
+      },
+      body,
+    });
+    expect(browserSessionOnly.status).toBe(401);
+  });
+});

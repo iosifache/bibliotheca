@@ -1,0 +1,98 @@
+import { it, expect, vi, afterEach } from "vitest";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import request from "supertest";
+import { loadConfig } from "./config.js";
+import { createApplication } from "./app.js";
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+it.each(["ADMIN_PASSWORD", "MCP_BEARER_TOKEN", "SHARE_TOKEN_ENCRYPTION_KEY"])(
+  "rejects %s placeholders",
+  (key) => {
+    vi.stubEnv(key, "replace-with-a-long-admin-password");
+    expect(() => loadConfig()).toThrow(key);
+  },
+);
+it("upgrades an existing volume, keeps shares and comments, and imports credentials only once", async () => {
+  const directory = await mkdtemp(
+    path.join(tmpdir(), "bibliotheca-migration-"),
+  );
+  const url = new URL("http://localhost:3000");
+  const config = loadConfig({
+    dataDirectory: directory,
+    adminOrigin: url,
+    contentOrigin: url,
+    adminPassword: "original-password",
+    mcpBearerToken: "original-credential",
+    encryptionKey: Buffer.alloc(32, 8),
+  });
+  let app = await createApplication(config);
+  try {
+    const artifact = await app.artifacts.createArtifact({
+      title: "Old",
+      slug: "old",
+      file: {
+        originalName: "old.html",
+        contents: Buffer.from("<h1>Saved</h1><script>alert(1)</script>"),
+      },
+    });
+    app.comments.add(artifact.id, "owner", "Owner", "Preserved comment");
+    const owner = request.agent(app.app);
+    const headers = { Host: url.host, Origin: url.origin };
+    const login = await owner
+      .post("/api/login")
+      .set(headers)
+      .send({ password: config.adminPassword })
+      .expect(200);
+    const share = await owner
+      .post("/api/artifacts/" + artifact.id + "/share")
+      .set(headers)
+      .set("X-CSRF-Token", login.body.csrfToken)
+      .send({ commentsEnabled: true })
+      .expect(201);
+    const token = new URL(share.body.share.url).hash.slice(3);
+    // Restore the schema immediately preceding the owner credential migration.
+    const version = Number(
+      app.database.prepare("PRAGMA user_version").get()!.user_version,
+    );
+    app.database.exec(
+      "DROP TABLE owner; DROP TABLE access_tokens; PRAGMA user_version=" +
+        (version - 1),
+    );
+    await app.close();
+    app = await createApplication(config);
+    const guest = request.agent(app.app);
+    await guest.post("/a/old/session").set(headers).send({ token }).expect(204);
+    const meta = await guest.get("/a/old/meta").set(headers).expect(200);
+    expect(meta.body.comments[0].body).toBe("Preserved comment");
+    const raw = await guest
+      .get("/a/old/content")
+      .set(headers)
+      .set("Sec-Fetch-Dest", "iframe")
+      .expect(200);
+    expect(raw.text).toContain("Saved");
+    expect(raw.headers["content-security-policy"]).toContain(
+      "script-src 'none'",
+    );
+    expect(raw.headers["content-security-policy"]).not.toContain(
+      "allow-scripts",
+    );
+    expect(
+      app.sessions.authenticateBearer("Bearer original-credential"),
+    ).toBeTruthy();
+    app.sessions.revokeToken(String(app.sessions.listTokens()[0].id));
+    app.sessions.changePassword("owner-new-password");
+    await app.close();
+    app = await createApplication(config);
+    expect(
+      app.sessions.authenticateBearer("Bearer original-credential"),
+    ).toBeNull();
+    expect(app.sessions.verifyPassword("owner-new-password")).toBe(true);
+  } finally {
+    await app.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});

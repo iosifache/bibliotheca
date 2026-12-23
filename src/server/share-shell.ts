@@ -1,0 +1,293 @@
+export const shareShellHtml = `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <title>Artifact preview</title>
+  <style>
+    :root{color-scheme:light;font-family:"Avenir Next","Segoe UI",sans-serif;background:#fff;color:#15171a}
+    *{box-sizing:border-box}html,body{width:100%;height:100%;margin:0;overflow:hidden}button,a{font:inherit}.hidden{display:none!important}
+    .status{display:grid;min-height:100%;place-items:center;padding:24px;background:#f4f4f1;color:#61656b;font-size:.92rem}
+    #artifact{height:100%}.topbar{height:48px;display:flex;align-items:center;gap:16px;padding:0 10px 0 16px;border-bottom:1px solid #d4d4d4;background:#f5f5f5;color:#171717}.admin-embedded .topbar{padding-right:54px}
+    .identity{display:flex;min-width:0;align-items:center;gap:10px}.identity h1{overflow:hidden;margin:0;font-size:.88rem;font-weight:650;letter-spacing:-.01em;text-overflow:ellipsis;white-space:nowrap}.type{flex:none;border:1px solid #c7c7c7;border-radius:4px;padding:2px 5px;background:#fff;color:#525252;font:600 .6rem/1.2 ui-monospace,SFMono-Regular,monospace;letter-spacing:.08em;text-transform:uppercase}.meta{display:none;color:#737373;font-size:.72rem;white-space:nowrap}
+    .toolbar{display:flex;flex:none;align-items:center;gap:4px;margin-left:auto}.action{display:inline-flex;height:32px;align-items:center;gap:7px;border:0;border-radius:5px;padding:0 9px;background:transparent;color:#404040;text-decoration:none;cursor:pointer;transition:background .14s,color .14s}.action:hover,.action:focus-visible{background:#e5e5e5;color:#171717;outline:none}.action svg{width:15px;height:15px;stroke:currentColor}.count{min-width:18px;border-radius:9px;padding:1px 5px;background:#d4d4d4;color:#262626;font:600 .66rem/1.35 ui-monospace,SFMono-Regular,monospace;text-align:center}
+    .workspace{display:flex;height:calc(100% - 48px);min-width:0;background:#e9e9e5}.preview-pane{min-width:0;flex:1;position:relative}.preview{display:block;width:100%;height:100%;border:0;background:#fff}.download-only{display:grid;height:100%;place-items:center;padding:24px;color:#686c73;text-align:center}
+    .comments-panel{width:0;flex:none;overflow:hidden;border-left:0 solid #d9d9d5;background:#f7f7f4;transition:width .2s ease,border-width .2s ease}.comments-open .comments-panel{width:min(390px,42vw);border-left-width:1px}.comments-inner{display:grid;width:min(390px,42vw);height:100%;grid-template-rows:48px minmax(0,1fr) auto}.comments-header{display:flex;align-items:center;justify-content:space-between;padding:0 12px 0 16px;border-bottom:1px solid #deded9}.comments-header h2{margin:0;font-size:.82rem;font-weight:700;letter-spacing:.02em}.icon-button{display:grid;width:30px;height:30px;place-items:center;border:0;border-radius:5px;background:transparent;color:#60646b;cursor:pointer}.icon-button:hover,.icon-button:focus-visible{background:#e8e8e3;color:#17191d;outline:none}.icon-button svg{width:16px;height:16px;stroke:currentColor}
+    .comments-list{overflow:auto;padding:4px 16px 20px}.empty{margin:24px 0;color:#777b82;font-size:.82rem}.comment{padding:14px 0;border-bottom:1px solid #e0e0db;white-space:pre-wrap}.comment-meta{margin-bottom:6px;color:#777b82;font:600 .66rem/1.4 ui-monospace,SFMono-Regular,monospace;letter-spacing:.02em}.comment-body{font-size:.84rem;line-height:1.5}.annotation-reference{margin:0 0 8px;border-left:2px solid #737373;padding:6px 8px;background:#e5e5e5;color:#262626;font-size:.72rem;line-height:1.4}.annotation-detached{display:block;margin-top:4px;color:#525252;font:600 .61rem/1.3 ui-monospace,SFMono-Regular,monospace;text-transform:uppercase}.unverified{color:#525252}
+    .comment-form,.annotation-form{display:grid;gap:8px;padding:12px 16px 16px;border-top:1px solid #deded9;background:#f1f1ed}.comment-form input,.comment-form textarea,.annotation-form textarea{width:100%;border:1px solid #d0d0ca;border-radius:5px;background:#fff;color:#17191d;font:inherit;font-size:.8rem;outline:none}.comment-form input{height:34px;padding:0 9px}.comment-form textarea,.annotation-form textarea{min-height:68px;padding:8px 9px;resize:vertical}.comment-form input:focus,.comment-form textarea:focus,.annotation-form textarea:focus{border-color:#717780;box-shadow:0 0 0 2px rgba(0,0,0,.12)}.selection-label{color:#777b82;font:600 .64rem/1.3 ui-monospace,SFMono-Regular,monospace;letter-spacing:.05em;text-transform:uppercase}.selection-quote{max-height:80px;overflow:auto;margin:0;border-left:2px solid #737373;padding:7px 9px;background:#e5e5e5;color:#262626;font-size:.76rem;line-height:1.45}.submit{height:34px;border:0;border-radius:5px;background:#17191d;color:#fff;font-size:.78rem;font-weight:650;cursor:pointer}.submit:disabled{cursor:wait;opacity:.55}
+    @media(max-width:720px){.meta{display:none}.action-label{display:none}.action{width:34px;justify-content:center;padding:0}.comments-open .comments-panel{position:absolute;z-index:5;right:0;bottom:0;width:min(100%,390px);height:calc(100% - 48px);box-shadow:-16px 0 40px rgba(0,0,0,.18)}.comments-inner{width:min(100vw,390px)}.type{display:none}}
+  </style>
+</head>
+<body>
+  <section id="status" class="status">Checking access…</section>
+  <div id="artifact" class="hidden">
+    <header class="topbar">
+      <div class="identity"><img src="/bibliotheca.svg" alt="Bibliotheca" width="24" height="24"><h1 id="title"></h1><span id="type" class="type"></span><span id="meta" class="meta"></span></div>
+      <nav class="toolbar" aria-label="Artifact actions">
+        <a id="open" href="#" class="action" target="_blank" rel="noopener noreferrer" aria-label="Open directly"><svg viewBox="0 0 24 24" fill="none" stroke-width="2"><path d="M14 3h7v7M10 14 21 3M21 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5"/></svg><span class="action-label">Open</span></a>
+        <a id="download" href="#" class="action" aria-label="Download"><svg viewBox="0 0 24 24" fill="none" stroke-width="2"><path d="M12 3v12m0 0 4-4m-4 4-4-4M4 21h16"/></svg><span class="action-label">Download</span></a>
+        <button id="commentsToggle" class="action" type="button" aria-expanded="false" aria-controls="commentsPanel"><svg viewBox="0 0 24 24" fill="none" stroke-width="2"><path d="M21 15a4 4 0 0 1-4 4H8l-5 3V7a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4z"/></svg><span class="action-label">Comments</span><span id="commentCount" class="count">0</span></button>
+      </nav>
+    </header>
+    <div class="workspace">
+      <main class="preview-pane"><iframe id="preview" name="artifact-preview" class="preview" sandbox="allow-scripts" title="Artifact preview"></iframe><div id="downloadOnly" class="download-only hidden">This artifact is available as a download.</div></main>
+      <aside id="commentsPanel" class="comments-panel" aria-hidden="true">
+        <div class="comments-inner">
+          <header class="comments-header"><h2>Comments</h2><button id="commentsClose" class="icon-button" type="button" aria-label="Close comments"><svg viewBox="0 0 24 24" fill="none" stroke-width="2"><path d="M18 6 6 18M6 6l12 12"/></svg></button></header>
+          <div id="comments" class="comments-list"></div>
+          <form id="annotationForm" class="annotation-form hidden"><span class="selection-label">Selected text</span><blockquote id="selectedQuote" class="selection-quote"></blockquote><textarea id="annotationBody" maxlength="5000" required placeholder="Add an annotation"></textarea><button class="submit" type="submit">Save annotation</button></form>
+          <form id="commentForm" class="comment-form hidden"><input id="displayName" maxlength="80" required placeholder="Display name (unverified)"><textarea id="commentBody" maxlength="5000" required placeholder="Add a plain-text comment"></textarea><button class="submit" type="submit">Post comment</button></form>
+        </div>
+      </aside>
+    </div>
+  </div>
+  <script src="/share-shell.js" defer></script>
+</body>
+</html>`;
+
+export const shareShellScript = `(() => {
+  "use strict";
+  const status = document.getElementById("status");
+  const artifactRoot = document.getElementById("artifact");
+  const slugPath = location.pathname;
+  const fragment = new URLSearchParams(location.hash.slice(1));
+  const shareToken = fragment.get("t");
+  const previewGrant = fragment.get("preview");
+  let currentData = null;
+  let currentComments = [];
+  let pendingSelection = null;
+  if (fragment.get("admin") === "1") document.body.classList.add("admin-embedded");
+
+  function showUnavailable() {
+    status.textContent = "This share link is invalid, expired, or revoked.";
+  }
+
+  function setCommentsOpen(open) {
+    artifactRoot.classList.toggle("comments-open", open);
+    document.getElementById("commentsToggle").setAttribute("aria-expanded", String(open));
+    document.getElementById("commentsPanel").setAttribute("aria-hidden", String(!open));
+  }
+
+  document.getElementById("commentsToggle").addEventListener("click", () => {
+    setCommentsOpen(!artifactRoot.classList.contains("comments-open"));
+  });
+  document.getElementById("commentsClose").addEventListener("click", () => setCommentsOpen(false));
+
+  function sendAnnotations() {
+    const iframe = document.getElementById("preview");
+    if (!iframe.contentWindow) return;
+    iframe.contentWindow.postMessage({
+      type: "bibliotheca:annotations",
+      annotations: currentComments
+        .filter((item) => item.annotation && !item.annotation.detached)
+        .map((item) => ({ id: item.id, quote: item.annotation.quote, prefix: item.annotation.prefix, suffix: item.annotation.suffix })),
+    }, "*");
+  }
+
+  addEventListener("message", (event) => {
+    const iframe = document.getElementById("preview");
+    const value = event.data;
+    if (event.source !== iframe.contentWindow || value?.type !== "bibliotheca:selection" || !currentData?.previewGrants?.annotation) return;
+    if (typeof value.quote !== "string" || typeof value.prefix !== "string" || typeof value.suffix !== "string" || value.quote.length < 1 || value.quote.length > 2000 || value.prefix.length > 200 || value.suffix.length > 200) return;
+    pendingSelection = { quote: value.quote, prefix: value.prefix, suffix: value.suffix };
+    document.getElementById("selectedQuote").textContent = value.quote;
+    document.getElementById("annotationForm").classList.remove("hidden");
+    setCommentsOpen(true);
+    document.getElementById("annotationBody").focus();
+  });
+
+  function submitGrant(endpoint, grant, target) {
+    const form = document.createElement("form");
+    form.method = "POST";
+    form.action = slugPath + endpoint;
+    form.target = target;
+    form.hidden = true;
+    const input = document.createElement("input");
+    input.type = "hidden";
+    input.name = "grant";
+    input.value = grant;
+    form.append(input);
+    document.body.append(form);
+    form.submit();
+    window.setTimeout(() => form.remove(), 0);
+  }
+
+  async function exchange() {
+    if (!shareToken && !previewGrant) return null;
+    history.replaceState(null, "", location.pathname);
+    const body = shareToken ? { token: shareToken } : { previewGrant };
+    const response = await fetch(slugPath + "/session", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    if (!response.ok) throw new Error("invalid");
+    if (previewGrant) return response.json();
+    location.reload();
+    return null;
+  }
+
+  function renderComments(items) {
+    currentComments = items;
+    const root = document.getElementById("comments");
+    document.getElementById("commentCount").textContent = String(items.length);
+    root.replaceChildren();
+    if (!items.length) {
+      const empty = document.createElement("p");
+      empty.className = "empty";
+      empty.textContent = "No comments yet.";
+      root.append(empty);
+      sendAnnotations();
+      return;
+    }
+    for (const item of items) {
+      const section = document.createElement("section");
+      section.className = "comment";
+      const meta = document.createElement("div");
+      meta.className = "comment-meta";
+      meta.textContent = item.displayName + " · " + new Date(item.createdAt).toLocaleString();
+      if (item.authorType === "guest") {
+        const marker = document.createElement("span");
+        marker.className = "unverified";
+        marker.textContent = " · unverified";
+        meta.append(marker);
+      }
+      const body = document.createElement("div");
+      body.className = "comment-body";
+      body.textContent = item.body;
+      section.append(meta);
+      if (item.annotation) {
+        const reference = document.createElement("blockquote");
+        reference.className = "annotation-reference";
+        reference.textContent = item.annotation.quote;
+        if (item.annotation.detached) {
+          const detached = document.createElement("span");
+          detached.className = "annotation-detached";
+          detached.textContent = "Previous artifact version";
+          reference.append(detached);
+        }
+        section.append(reference);
+      }
+      section.append(body);
+      root.append(section);
+    }
+    sendAnnotations();
+  }
+
+  function configurePreview(data) {
+    const iframe = document.getElementById("preview");
+    const previewable = ["html", "markdown", "png", "jpeg"].includes(data.artifact.fileType);
+    iframe.addEventListener("load", sendAnnotations);
+    if (!previewable) {
+      iframe.classList.add("hidden");
+      document.getElementById("downloadOnly").classList.remove("hidden");
+      return;
+    }
+    if (data.previewGrants) {
+      submitGrant("/preview-content", data.previewGrants.embedded, "artifact-preview");
+    } else {
+      iframe.src = slugPath + "/content";
+    }
+  }
+
+  function configureActions(data) {
+    const open = document.getElementById("open");
+    const download = document.getElementById("download");
+    if (!data.previewGrants) {
+      open.href = slugPath;
+      download.href = slugPath + "/download";
+      return;
+    }
+    open.href = slugPath + "#preview=" + encodeURIComponent(data.previewGrants.direct);
+    download.addEventListener("click", (event) => {
+      event.preventDefault();
+      submitGrant("/preview-download", data.previewGrants.download, "_blank");
+    });
+  }
+
+  function renderArtifact(data) {
+    currentData = data;
+    status.classList.add("hidden");
+    artifactRoot.classList.remove("hidden");
+    document.title = data.artifact.title + " · Bibliotheca";
+    document.getElementById("title").textContent = data.artifact.title;
+    document.getElementById("type").textContent = data.artifact.fileType;
+    document.getElementById("meta").textContent = "Updated " + new Date(data.artifact.updatedAt).toLocaleString();
+    configureActions(data);
+    configurePreview(data);
+    renderComments(data.comments);
+    const annotationForm = document.getElementById("annotationForm");
+    if (data.previewGrants?.annotation) {
+      annotationForm.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        if (!pendingSelection) return;
+        const submit = annotationForm.querySelector("button[type=submit]");
+        submit.disabled = true;
+        const result = await fetch(slugPath + "/owner-annotations", {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ grant: data.previewGrants.annotation, body: document.getElementById("annotationBody").value, annotation: pendingSelection }),
+        });
+        submit.disabled = false;
+        if (!result.ok) {
+          alert(result.status === 404
+            ? "The annotation permission expired or the artifact URL changed. Reopen the preview and try again."
+            : "Annotation could not be saved.");
+          return;
+        }
+        const created = (await result.json()).comment;
+        pendingSelection = null;
+        document.getElementById("annotationBody").value = "";
+        annotationForm.classList.add("hidden");
+        renderComments([...currentComments, created]);
+      });
+    }
+    const form = document.getElementById("commentForm");
+    if (!data.canComment) return;
+    form.classList.remove("hidden");
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const submit = form.querySelector("button[type=submit]");
+      submit.disabled = true;
+      const result = await fetch(slugPath + "/comments", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json", "X-CSRF-Token": data.csrfToken },
+        body: JSON.stringify({ displayName: document.getElementById("displayName").value, body: document.getElementById("commentBody").value }),
+      });
+      submit.disabled = false;
+      if (!result.ok) {
+        alert(result.status === 429 ? "Please wait before posting again." : "Comment could not be posted.");
+        return;
+      }
+      document.getElementById("commentBody").value = "";
+      const refreshed = await fetch(slugPath + "/meta", { credentials: "same-origin" });
+      if (refreshed.ok) renderComments((await refreshed.json()).comments);
+    });
+  }
+
+  async function load() {
+    try {
+      const previewData = await exchange();
+      if (previewData) {
+        renderArtifact(previewData);
+        return;
+      }
+      if (shareToken) return;
+    } catch {
+      showUnavailable();
+      return;
+    }
+    const response = await fetch(slugPath + "/meta", { credentials: "same-origin" });
+    if (!response.ok) {
+      showUnavailable();
+      return;
+    }
+    renderArtifact(await response.json());
+  }
+  load().catch(showUnavailable);
+})();`;
