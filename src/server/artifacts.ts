@@ -424,7 +424,7 @@ export class ArtifactRepository {
   }
 
   private relativeStoragePath(artifactId: string, extension: string): string {
-    return path.join("files", artifactId, `${randomUUID()}${extension}`);
+    return path.posix.join("files", artifactId, `${randomUUID()}${extension}`);
   }
 
   private absoluteStoragePath(relativePath: string): string {
@@ -458,6 +458,8 @@ export class ArtifactRepository {
       await fs.rm(temporaryPath, { force: true });
       throw error;
     }
+    // Windows can flush the written file, but not a read-only directory handle.
+    if (process.platform === "win32") return finalPath;
     const directory = await fs.open(path.dirname(finalPath), "r");
     try {
       await directory.sync();

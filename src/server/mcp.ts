@@ -1,3 +1,4 @@
+import project from "../../package.json" with { type: "json" };
 import express, { type Request, type Response } from "express";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
@@ -43,7 +44,10 @@ function validBase64(value: string): boolean {
 
 function createServer(dependencies: McpDependencies): McpServer {
   const { artifacts, config, uploads } = dependencies;
-  const server = new McpServer({ name: "bibliotheca", version: "0.1.0" });
+  const server = new McpServer({
+    name: "bibliotheca",
+    version: project.version,
+  });
 
   server.registerTool(
     "list",

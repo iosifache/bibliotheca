@@ -32,7 +32,7 @@ Open [localhost:3000](http://localhost:3000). Compose builds locally and binds t
 
 ### Standalone
 
-Extract the archive for Linux or macOS (amd64 or arm64) or Windows (amd64). The executable includes the UI, runtime and SQLite. Until a release is available, use a Build workflow artifact or build from source below.
+Extract the archive for Linux or macOS (amd64 or arm64) or Windows (amd64). The executable includes the UI, runtime and SQLite. Linux builds require glibc, libstdc++ and libatomic (on Debian or Ubuntu, install `libstdc++6 libatomic1` if missing). Until a release is available, use a Build workflow artifact or build from source below.
 
 ```bash
 read -rs -p 'Initial admin password: ' ADMIN_PASSWORD

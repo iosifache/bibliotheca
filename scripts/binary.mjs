@@ -1,3 +1,6 @@
+import { notices } from "./notices.mjs";
+import assert from "node:assert/strict";
+import metadata from "../package.json" with { type: "json" };
 import { build } from "esbuild";
 import { execFileSync } from "node:child_process";
 import { writeFileSync, readdirSync, statSync } from "node:fs";
@@ -27,4 +30,8 @@ execFileSync(process.execPath, ["--build-sea", "dist/sea.json"], {
 });
 if (process.platform === "darwin")
   execFileSync("codesign", ["--sign", "-", "--force", output]);
-execFileSync(output, ["version"], { stdio: "inherit" });
+assert.equal(
+  execFileSync(output, ["version"], { encoding: "utf8" }).trim(),
+  metadata.version,
+);
+writeFileSync("dist/THIRD-PARTY-NOTICES.txt", notices());

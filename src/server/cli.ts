@@ -1,3 +1,4 @@
+import project from "../../package.json" with { type: "json" };
 import { parseArgs } from "node:util";
 import { createHash, randomUUID } from "node:crypto";
 import { basename, parse } from "node:path";
@@ -5,7 +6,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 
-const help = `Bibliotheca 0.1.0
+const help = `Bibliotheca ${project.version}
   serve [--port 3000] [--host 127.0.0.1] [--data-dir ./data]
   list [--search TEXT]
   publish FILE [--title TITLE] [--slug SLUG]
@@ -43,7 +44,7 @@ export async function cli(args: string[]) {
     return;
   }
   if (values.version || command === "version") {
-    console.log("0.1.0");
+    console.log(project.version);
     return;
   }
   if (command === "serve" && !params.length) {
@@ -65,7 +66,10 @@ export async function cli(args: string[]) {
     values.url || process.env.BIBLIOTHECA_URL || "http://localhost:3000",
   );
   const headers = { Authorization: "Bearer " + token };
-  const client = new Client({ name: "bibliotheca-cli", version: "0.1.0" });
+  const client = new Client({
+    name: "bibliotheca-cli",
+    version: project.version,
+  });
   try {
     await client.connect(
       new StreamableHTTPClientTransport(url, {

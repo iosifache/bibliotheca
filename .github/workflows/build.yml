@@ -35,9 +35,9 @@ jobs:
           cp LICENSE dist/
           cd dist
           if [[ "$TARGET" == windows-* ]]; then
-            pwsh -NoProfile -Command 'Compress-Archive -Path bibliotheca.exe,LICENSE -DestinationPath bibliotheca-windows-amd64.zip'
+            pwsh -NoProfile -Command 'Compress-Archive -Path bibliotheca.exe,LICENSE,THIRD-PARTY-NOTICES.txt -DestinationPath bibliotheca-windows-amd64.zip'
           else
-            tar czf "bibliotheca-$TARGET.tar.gz" bibliotheca LICENSE
+            tar czf "bibliotheca-$TARGET.tar.gz" bibliotheca LICENSE THIRD-PARTY-NOTICES.txt
           fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
