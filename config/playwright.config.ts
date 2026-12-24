@@ -1,7 +1,7 @@
 import { defineConfig } from "@playwright/test";
 
 export default defineConfig({
-  testDir: "./tests/browser",
+  testDir: "../tests/browser",
   timeout: 45_000,
   expect: { timeout: 10_000 },
   fullyParallel: true,
@@ -13,5 +13,5 @@ export default defineConfig({
     headless: true,
     trace: "retain-on-failure",
   },
-  globalSetup: "./tests/browser/setup.ts",
+  globalSetup: "../tests/browser/setup.ts",
 });

@@ -1,7 +1,5 @@
-import { execFileSync } from "node:child_process";
+import { build } from "vite";
 
-export default function buildClient() {
-  execFileSync(process.execPath, ["node_modules/vite/bin/vite.js", "build"], {
-    stdio: "inherit",
-  });
+export default async function buildClient() {
+  await build({ configFile: "config/vite.config.ts" });
 }

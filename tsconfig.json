@@ -21,13 +21,5 @@
       "@/*": ["./src/client/*"]
     }
   },
-  "include": [
-    "tests",
-    "playwright.config.ts",
-    "vitest.config.ts",
-    "src/client",
-    "demo",
-    "vite.config.ts",
-    "vite.demo.config.ts"
-  ]
+  "include": ["config", "src/client", "demo", "tests"]
 }

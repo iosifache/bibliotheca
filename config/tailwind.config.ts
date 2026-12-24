@@ -2,7 +2,7 @@ import type { Config } from "tailwindcss";
 
 export default {
   darkMode: "class",
-  content: ["./index.html", "./src/client/**/*.{ts,tsx}"],
+  content: ["../src/client/**/*.{html,ts,tsx}", "../demo/*.{html,tsx}"],
   theme: {
     container: { center: true, padding: "2rem", screens: { "2xl": "1400px" } },
     extend: {

@@ -3,7 +3,7 @@ description: Report a reproducible problem with Bibliotheca
 body:
   - type: markdown
     attributes:
-      value: Use synthetic data. Omit share URLs, credentials, private files and environment dumps. Follow SECURITY.md for vulnerabilities.
+      value: Use synthetic data. Omit share URLs, credentials, private files and environment dumps. Follow .github/SECURITY.md for vulnerabilities.
   - type: input
     id: version
     attributes:

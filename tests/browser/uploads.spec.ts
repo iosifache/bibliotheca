@@ -36,7 +36,7 @@ test("rejects a disguised image and lets the owner fix the file", async ({
   await expect(dialog).toContainText("matching extension");
   await dialog
     .getByLabel("File", { exact: true })
-    .setInputFiles("examples/flight-16.md");
+    .setInputFiles("demo/examples/flight-16.md");
   await dialog.getByRole("button", { name: "Publish privately" }).click();
   await expect(row(owner)).toBeVisible();
 });

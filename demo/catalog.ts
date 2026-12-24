@@ -1,8 +1,8 @@
 import touchControls from "./touch.js?raw";
 import { draft, question, reply } from "./review";
-import llm from "../examples/llm.html?raw";
-import tls from "../examples/tls.html?raw";
-import flight from "../examples/flight-16.md?raw";
+import llm from "./examples/llm.html?raw";
+import tls from "./examples/tls.html?raw";
+import flight from "./examples/flight-16.md?raw";
 import { renderMarkdown } from "../src/server/markdown";
 
 export const catalog = [

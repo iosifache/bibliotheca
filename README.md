@@ -1,4 +1,4 @@
-<p align="center"><img src="public/bibliotheca.svg" width="104" alt="Bibliotheca"></p>
+<p align="center"><img src="src/client/public/bibliotheca.svg" width="104" alt="Bibliotheca"></p>
 
 # Bibliotheca
 
@@ -6,13 +6,13 @@
 
 Bibliotheca is a self-hosted artifact server for one owner. Run a single executable or use Docker Compose. New files are private, and one data directory holds the library.
 
-[![Build workflow](assets/build.svg)](.github/workflows/build.yml)
-[![Releases](assets/releases.svg)](https://github.com/iosifache/bibliotheca/releases)
+[![Build workflow](demo/assets/build.svg)](.github/workflows/build.yml)
+[![Releases](demo/assets/releases.svg)](https://github.com/iosifache/bibliotheca/releases)
 [![License](https://img.shields.io/badge/license-Apache_2.0-blue)](LICENSE)
 
 **[Try the offline demo](#read-only-demo)** · [Standalone executable](#standalone-executable) · [Docker Compose](#docker-compose) · [CLI and MCP](#cli-and-mcp)
 
-[![A guest reviews an agent-published report and sees the revision through the original link](assets/demo.webp)](assets/demo.mp4)
+[![A guest reviews an agent-published report and sees the revision through the original link](demo/assets/demo.webp)](demo/assets/demo.mp4)
 
 ## Read-only demo
 
@@ -30,9 +30,9 @@ Open `dist/demo/index.html` in your browser.
 
 </details>
 
-- [Inside a language model](examples/llm.html) · Select a token to explore attention, then change the output temperature.
-- [How TLS 1.3 works](examples/tls.html) · Follow a browser and server through a handshake.
-- [Two catches, one flight](examples/flight-16.md) · Switch between drafts of the SpaceX report and open the sample comments.
+- [Inside a language model](demo/examples/llm.html) · Select a token to explore attention, then change the output temperature.
+- [How TLS 1.3 works](demo/examples/tls.html) · Follow a browser and server through a handshake.
+- [Two catches, one flight](demo/examples/flight-16.md) · Switch between drafts of the SpaceX report and open the sample comments.
 
 The video shows how a guest can reopen the original link after the owner updates the report.
 
@@ -134,10 +134,10 @@ read -rs -p 'Access token: ' BIBLIOTHECA_TOKEN
 export BIBLIOTHECA_TOKEN
 ```
 
-**Publish the [sample report](examples/flight-16.md) privately**
+**Publish the [sample report](demo/examples/flight-16.md) privately**
 
 ```bash
-bibliotheca publish examples/flight-16.md \
+bibliotheca publish demo/examples/flight-16.md \
   --title "Two catches, one flight" --slug flight-16
 ```
 
@@ -281,6 +281,6 @@ Browser tests start an isolated server and temporary SQLite database per test. S
 
 Recording requires FFmpeg with H.264 and animated WebP support and uses port 3297. The manual Static demo workflow deploys to Pages only when explicitly selected on a public repository’s `main` branch.
 
-Send focused pull requests with regression tests. Report security concerns privately via [SECURITY.md](SECURITY.md).
+Send focused pull requests with regression tests. Report security concerns privately via [SECURITY.md](.github/SECURITY.md).
 
 After checks pass, pushes to `main` build downloadable archives and the GHCR `latest` image. A `vX.Y.Z` tag matching the package version on `main` publishes the versioned image and a GitHub release with archives and SHA-256 checksums.

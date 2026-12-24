@@ -54,7 +54,7 @@ try {
     }),
   );
   async function publish(title, slug, filename, source) {
-    const file = source ?? (await readFile("examples/" + filename));
+    const file = source ?? (await readFile("demo/examples/" + filename));
     const result = await client.callTool({
       name: "publish",
       arguments: {
@@ -132,7 +132,7 @@ try {
     } else await capture(seconds);
     if (seconds >= 1) console.log(who, caption);
   }
-  await mkdir("assets", { recursive: true });
+  await mkdir("demo/assets", { recursive: true });
   await sample.goto(pathToFileURL(resolve("dist/demo/index.html")).href);
   const enter = sample.getByRole("button", { name: "Sign in" });
   await expect(sample.getByLabel("Demo password")).toHaveValue(
@@ -188,7 +188,7 @@ try {
     "Back in the live library, both guides are private.",
     1.4,
   );
-  const report = await readFile("examples/flight-16.md", "utf8");
+  const report = await readFile("demo/examples/flight-16.md", "utf8");
   const title = "Two catches, one flight";
   await publish(title, "flight-16", "flight-16.md", draft(report));
   await owner.reload();
@@ -263,7 +263,9 @@ try {
   );
   await btn(dialog, "Close").click();
   await btn(row, "Replace " + title).click();
-  await dialog.getByLabel("New file").setInputFiles("examples/flight-16.md");
+  await dialog
+    .getByLabel("New file")
+    .setInputFiles("demo/examples/flight-16.md");
   await shot(
     owner,
     "OWNER",
@@ -315,7 +317,9 @@ try {
   await expect(
     returning.getByText(/invalid, expired, or revoked/),
   ).toBeVisible();
-  const logo = (await readFile("public/bibliotheca.svg")).toString("base64");
+  const logo = (await readFile("src/client/public/bibliotheca.svg")).toString(
+    "base64",
+  );
   await stage.setViewportSize({ width: 1280, height: 640 });
   await stage.setContent(
     `<style>body{margin:0;background:#151627;color:#fff;display:grid;place-content:center;height:100vh;text-align:center;font:32px system-ui}img{margin:auto;filter:invert(1)}h1{font:bold 94px system-ui;letter-spacing:-5px;margin:15px 0}p{color:#a7edd9;margin:5px 0}</style><img width="136" src="data:image/svg+xml;base64,${logo}"><h1>Bibliotheca</h1><p>One report. One link. Every revision.</p>`,
@@ -378,7 +382,7 @@ try {
     "demo.mp4",
     "demo.webp",
   ])
-    await copyFile(join(tmp, file), "assets/" + file);
+    await copyFile(join(tmp, file), "demo/assets/" + file);
 } finally {
   await client.close();
   await browser?.close();

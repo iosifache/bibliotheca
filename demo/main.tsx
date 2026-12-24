@@ -13,7 +13,7 @@ import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import "@/styles.css";
 import "./reader.css";
-import logo from "../public/bibliotheca.svg?inline";
+import logo from "../src/client/public/bibliotheca.svg?inline";
 import { catalog, preview } from "./catalog";
 
 const samplePassword = "bibliotheca-demo";
