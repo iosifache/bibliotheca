@@ -76,7 +76,7 @@ try {
     viewport: { width: 1280, height: 872 },
   });
   await stage.setContent(
-    `<style>*{box-sizing:border-box}body{margin:0;background:#171821;color:white;font:21px system-ui}img{display:block}footer{height:72px;display:flex;align-items:center;gap:26px;padding:0 34px}strong{color:#abefda;font:600 15px monospace;letter-spacing:2px}i{position:absolute;border:3px solid #017b70;background:#80ffe880;box-shadow:0 0 0 2px #fff;width:28px;height:28px;border-radius:50%;transform:translate(-50%,-50%)}</style><img width="1280" height="800"><i hidden></i><footer><strong></strong><span></span></footer>`,
+    `<style>*{box-sizing:border-box}body{margin:0;background:#171821;color:white;font:21px system-ui}img{display:block}footer{height:72px;display:flex;align-items:center;gap:26px;padding:0 34px}strong{color:#abefda;font:600 15px monospace;letter-spacing:2px}i{position:absolute;border:2px solid #df1526;background:#ff243b80;box-shadow:0 0 0 1px #fff;width:18px;height:18px;border-radius:50%;transform:translate(-50%,-50%)}</style><img width="1280" height="800"><i hidden></i><footer><strong></strong><span></span></footer>`,
   );
   const frames = [];
   async function shot(page, who, caption, seconds, target) {
