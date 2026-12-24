@@ -8,6 +8,7 @@ try {
     const page = await browser.newPage({
       viewport: { width, height: 900 },
       offline: true,
+      hasTouch: width === 390,
     });
     const errors = [];
     page.on("pageerror", (e) => errors.push(e.message));
@@ -29,7 +30,11 @@ try {
       await password.press("Enter");
     } else await enter.click();
     const frame = page.frameLocator("iframe");
-    await frame.getByRole("button", { name: "cat", exact: true }).click();
+    const token = frame.getByRole("button", { name: "cat", exact: true });
+    await expect(token).toHaveAttribute("aria-pressed", "false");
+    if (width === 390) await token.tap();
+    else await token.click();
+    await expect(token).toHaveAttribute("aria-pressed", "true");
     await expect(frame.locator(".column").filter({ hasText: "×" })).toHaveCount(
       3,
     );
@@ -38,8 +43,12 @@ try {
     await expect(frame.locator("output")).toHaveText("2.0");
     await page.getByLabel("Search artifacts").fill("TLS");
     await expect(page.locator("nav button")).toHaveCount(1);
-    await page.getByRole("button", { name: /How TLS/ }).click();
-    await frame.getByText("ServerHello", { exact: true }).click();
+    const tls = page.getByRole("button", { name: /How TLS/ });
+    if (width === 390) await tls.tap();
+    else await tls.click();
+    const hello = frame.getByText("ServerHello", { exact: true });
+    if (width === 390) await hello.tap();
+    else await hello.click();
     await expect(frame.getByText("Agree on handshake keys")).toBeVisible();
     await page.getByLabel("Search artifacts").clear();
     await page.getByLabel("Folder").selectOption("Reports");

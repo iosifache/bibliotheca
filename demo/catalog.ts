@@ -1,3 +1,4 @@
+import touchControls from "./touch.js?raw";
 import { draft, question, reply } from "./review";
 import llm from "../examples/llm.html?raw";
 import tls from "../examples/tls.html?raw";
@@ -36,5 +37,9 @@ export const catalog = [
 export function preview(source: string, format: string) {
   const doc = format === "Markdown" ? renderMarkdown(source) : source;
   const policy = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src ${format === "HTML" ? "'unsafe-inline'" : "'none'"}; base-uri 'none'; form-action 'none'">`;
-  return doc.replace(/<head>|<html lang="en">/, (match) => match + policy);
+  const controls = format === "HTML" ? `<script>${touchControls}</script>` : "";
+  return doc.replace(
+    /<head>|<html lang="en">/,
+    (match) => match + policy + controls,
+  );
 }
