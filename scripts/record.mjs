@@ -278,27 +278,43 @@ try {
   await btn(dialog, "Post as owner").click();
   await expect(dialog.getByText(reply)).toBeVisible();
   await btn(dialog, "Close").click();
-  await guest.reload();
-  await doc.getByText("What to watch next").scrollIntoViewIfNeeded();
-  await btn(guest, /Comments/).click();
-  await expect(guest.getByText(question, { exact: true })).toBeVisible();
-  await expect(guest.getByText(reply, { exact: true })).toBeVisible();
-  await doc
-    .getByText("What to watch next")
-    .evaluate((node) => node.scrollIntoView());
+  // Reopen the exact URL without relying on the first guest's session cookie.
+  const returning = await browser.newPage({ viewport });
+  await returning.goto(link);
+  const updated = returning.frameLocator('iframe[title="Artifact preview"]');
+  const analysis = updated.getByText("What to watch next");
+  await expect(analysis).toBeAttached();
+  await expect
+    .poll(() => updated.locator("img").evaluate((i) => i.naturalWidth))
+    .toBeGreaterThan(0);
   await shot(
-    guest,
+    returning,
+    "GUEST",
+    "Open the original link again.",
+    2,
+    btn(returning, /Comments/),
+  );
+  await btn(returning, /Comments/).click();
+  await expect(returning.getByText(question, { exact: true })).toBeVisible();
+  await expect(returning.getByText(reply, { exact: true })).toBeVisible();
+  await analysis.evaluate((node) => node.scrollIntoView());
+  await expect(analysis).toBeInViewport();
+  await shot(
+    returning,
     "GUEST",
     "Same link. New analysis. The original conversation is still here.",
-    3.3,
+    3.6,
   );
+
+  // Check revocation off camera after the successful review.
   await btn(row, "Share " + title).click();
   await btn(dialog, "Revoke").click();
   await btn(owner, "Revoke link").click();
   await expect(owner.getByText("This artifact is private.")).toBeVisible();
-  await guest.reload();
-  await expect(guest.getByText(/invalid, expired, or revoked/)).toBeVisible();
-  await shot(guest, "GUEST", "Revoking the link ends guest access.", 1.9);
+  await returning.reload();
+  await expect(
+    returning.getByText(/invalid, expired, or revoked/),
+  ).toBeVisible();
   const logo = (await readFile("public/bibliotheca.svg")).toString("base64");
   await stage.setViewportSize({ width: 1280, height: 640 });
   await stage.setContent(
