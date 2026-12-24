@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures";
 
 test("the signed-out catalog provides standalone and Apple Home Screen icons", async ({
   page,

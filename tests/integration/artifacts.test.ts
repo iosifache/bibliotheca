@@ -2,9 +2,15 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { openDatabase, type SqliteDatabase } from "./database.js";
-import { ArtifactError, ArtifactRepository } from "./artifacts.js";
-import type { AppConfig } from "./config.js";
+import {
+  openDatabase,
+  type SqliteDatabase,
+} from "../../src/server/database.js";
+import {
+  ArtifactError,
+  ArtifactRepository,
+} from "../../src/server/artifacts.js";
+import type { AppConfig } from "../../src/server/config.js";
 
 let directory: string;
 let database: SqliteDatabase;

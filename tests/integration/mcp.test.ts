@@ -6,8 +6,8 @@ import fs from "node:fs/promises";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
-import type { AppConfig } from "./config.js";
-import { createApplication } from "./app.js";
+import type { AppConfig } from "../../src/server/config.js";
+import { createApplication } from "../../src/server/app.js";
 
 async function freePort(): Promise<number> {
   return new Promise((resolve, reject) => {
@@ -61,26 +61,25 @@ afterEach(async () => {
   await fs.rm(directory, { recursive: true, force: true });
 });
 
-function responseJson(result: {
-  content?: Array<{ type: string; text?: string }>;
-}) {
-  const text = result.content?.find((entry) => entry.type === "text")?.text;
-  return JSON.parse(text ?? "null") as Record<string, unknown>;
+function responseJson(result: Awaited<ReturnType<Client["callTool"]>>) {
+  if (!Array.isArray(result.content)) throw Error("Expected MCP content");
+  const block = result.content.find((entry) => entry.type === "text");
+  if (typeof block?.text !== "string") throw Error("Expected MCP text");
+  return JSON.parse(block.text) as Record<string, unknown>;
 }
 
+async function connectClient() {
+  const client = new Client({ name: "bibliotheca-test", version: "1.0.0" });
+  await client.connect(
+    new StreamableHTTPClientTransport(new URL("/mcp", serverOrigin), {
+      requestInit: { headers: { Authorization: "Bearer valid-mcp-token" } },
+    }),
+  );
+  return client;
+}
 describe("MCP Streamable HTTP", () => {
   it("supports list, get, and private publish through the standard SDK client", async () => {
-    const client = new Client({
-      name: "bibliotheca-test",
-      version: "1.0.0",
-    });
-    const transport = new StreamableHTTPClientTransport(
-      new URL(`${serverOrigin}/mcp`),
-      {
-        requestInit: { headers: { Authorization: "Bearer valid-mcp-token" } },
-      },
-    );
-    await client.connect(transport);
+    const client = await connectClient();
     try {
       const tools = await client.listTools();
       expect(tools.tools.map((tool) => tool.name).sort()).toEqual([
@@ -136,18 +135,65 @@ describe("MCP Streamable HTTP", () => {
     }
   });
 
+  it("renames and replaces a published file while keeping revision one retrievable", async () => {
+    const client = await connectClient();
+    try {
+      const call = async (name: string, args: Record<string, unknown>) => {
+        const result = await client.callTool({ name, arguments: args });
+        expect(result.isError).not.toBe(true);
+        return responseJson(result);
+      };
+      const { id } = await call("publish", {
+        title: "First",
+        slug: "first",
+        filename: "draft.md",
+        contentBase64: Buffer.from("# Draft").toString("base64"),
+      });
+      const renamed = await call("rename", {
+        id,
+        title: "Final",
+        slug: "final",
+      });
+      expect(renamed.artifact).toMatchObject({
+        id,
+        title: "Final",
+        slug: "final",
+      });
+      const body = Buffer.from("# Published");
+      const replacement = await call("prepare_replace", {
+        id,
+        filename: "report.md",
+        sizeBytes: body.length,
+        sha256: createHash("sha256").update(body).digest("hex"),
+        idempotencyKey: "replace-test",
+      });
+      const url = new URL(String(replacement.uploadUrl));
+      expect(url.origin).toBe(adminOrigin);
+      url.protocol = "http:";
+      const upload = await fetch(url, {
+        method: "PUT",
+        body,
+        headers: {
+          Authorization: "Bearer valid-mcp-token",
+          "Content-Type": "application/octet-stream",
+        },
+      });
+      expect(upload.status).toBe(201);
+      expect(await call("get", { id })).toMatchObject({
+        text: "# Published",
+        artifact: { slug: "final", revision: 2 },
+      });
+      expect(await call("get", { id, revision: 1 })).toMatchObject({
+        text: "# Draft",
+        artifact: { revision: 1 },
+      });
+    } finally {
+      await client.close();
+    }
+  });
+
   it("prepares idempotent executor uploads, verifies bytes, and exposes metadata", async () => {
-    const client = new Client({
-      name: "bibliotheca-upload-test",
-      version: "1.0.0",
-    });
-    const transport = new StreamableHTTPClientTransport(
-      new URL(`${serverOrigin}/mcp`),
-      {
-        requestInit: { headers: { Authorization: "Bearer valid-mcp-token" } },
-      },
-    );
-    await client.connect(transport);
+    const client = await connectClient();
     try {
       const header = Buffer.from("# Skiff tutorial\nexecutor-local bytes\n");
       const contents = Buffer.concat([
@@ -312,17 +358,7 @@ describe("MCP Streamable HTTP", () => {
   });
 
   it("does not commit uploads with mismatched bytes or unauthorized folders", async () => {
-    const client = new Client({
-      name: "bibliotheca-upload-failure-test",
-      version: "1.0.0",
-    });
-    const transport = new StreamableHTTPClientTransport(
-      new URL(`${serverOrigin}/mcp`),
-      {
-        requestInit: { headers: { Authorization: "Bearer valid-mcp-token" } },
-      },
-    );
-    await client.connect(transport);
+    const client = await connectClient();
     try {
       const expected = Buffer.from("expected");
       const sha256 = createHash("sha256").update(expected).digest("hex");

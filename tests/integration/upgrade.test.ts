@@ -3,8 +3,8 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import request from "supertest";
-import { loadConfig } from "./config.js";
-import { createApplication } from "./app.js";
+import { loadConfig } from "../../src/server/config.js";
+import { createApplication } from "../../src/server/app.js";
 
 afterEach(() => {
   vi.unstubAllEnvs();

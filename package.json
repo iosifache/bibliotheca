@@ -23,7 +23,9 @@
     "test:binary": "node scripts/smoke.mjs",
     "build:demo": "vite build --config vite.demo.config.ts && node scripts/pack-demo.mjs",
     "test:demo": "npm run build:demo && node scripts/test-demo.mjs",
-    "demo:record": "npm run build && npm run build:demo && node scripts/record.mjs"
+    "demo:record": "npm run build && npm run build:demo && node scripts/record.mjs",
+    "test:unit": "vitest run tests/unit",
+    "test:integration": "vitest run tests/integration"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.3",

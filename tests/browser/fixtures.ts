@@ -1,0 +1,135 @@
+import { test as base, expect, type Page } from "@playwright/test";
+import { once } from "node:events";
+import { createServer } from "node:http";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { randomBytes } from "node:crypto";
+import { createApplication } from "../../src/server/app.js";
+
+export { expect };
+export const password = "browser-fixture-pass";
+export const token = "fixture-bearer-value";
+
+export const test = base.extend<{
+  owner: Page;
+  guest: Page;
+  singleOrigin: boolean;
+}>({
+  singleOrigin: [false, { option: true }],
+  baseURL: async ({ singleOrigin }, use) => {
+    // Bind first so concurrent tests cannot race for the same loopback port.
+    const server = createServer();
+    const dataDirectory = await mkdtemp(join(tmpdir(), "bibliotheca-e2e-"));
+    let app: Awaited<ReturnType<typeof createApplication>> | undefined;
+    try {
+      server.listen(0, "127.0.0.1");
+      await once(server, "listening");
+      const address = server.address();
+      if (!address || typeof address === "string")
+        throw Error("Missing server port");
+      const port = address.port;
+      const adminOrigin = new URL("http://admin.localhost:" + port);
+      app = await createApplication({
+        port,
+        adminOrigin,
+        contentOrigin: singleOrigin
+          ? adminOrigin
+          : new URL("http://content.localhost:" + port),
+        dataDirectory,
+        adminPassword: password,
+        mcpBearerToken: token,
+        encryptionKey: randomBytes(32),
+        uploadLimitBytes: 1024 * 1024,
+        storageLimitBytes: 4 * 1024 * 1024,
+        sessionTtlSeconds: 3600,
+        shareSessionTtlSeconds: 3600,
+        cookieSecure: false,
+        trustProxy: false,
+      });
+      server.on("request", app.app);
+      await use(adminOrigin.origin);
+    } finally {
+      server.closeAllConnections();
+      if (server.listening)
+        await new Promise<void>((resolve) => server.close(() => resolve()));
+      await app?.close();
+      await rm(dataDirectory, { recursive: true, force: true });
+    }
+  },
+  owner: async ({ page }, use) => {
+    await login(page);
+    await use(page);
+  },
+  guest: async ({ browser }, use) => {
+    const context = await browser.newContext();
+    try {
+      await use(await context.newPage());
+    } finally {
+      await context.close();
+    }
+  },
+});
+
+export async function login(page: Page, secret = password) {
+  await page.goto("/");
+  await page.getByLabel("Admin password").fill(secret);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByRole("heading", { name: "Artifacts" })).toBeVisible();
+}
+
+interface Report {
+  title: string;
+  slug: string;
+  name: string;
+  mimeType: string;
+  buffer: Buffer;
+  folder: string;
+}
+export const report: Report = {
+  title: "Field notes",
+  slug: "field-notes",
+  name: "notes.md",
+  mimeType: "text/markdown",
+  buffer: Buffer.from("# First draft"),
+  folder: "",
+};
+export function row(page: Page, title = report.title) {
+  return page
+    .getByRole("row")
+    .filter({ has: page.getByText(title, { exact: true }) });
+}
+export async function upload(page: Page, options: Partial<Report> = {}) {
+  const { title, slug, name, mimeType, buffer, folder } = {
+    ...report,
+    ...options,
+  };
+  await page.getByRole("button", { name: "Publish", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Title").fill(title);
+  await dialog.getByLabel("Slug").fill(slug);
+  if (folder) await dialog.getByLabel("Folder").selectOption({ label: folder });
+  await dialog
+    .getByLabel("File", { exact: true })
+    .setInputFiles({ name, mimeType, buffer });
+  await dialog.getByRole("button", { name: "Publish privately" }).click();
+}
+export async function publish(page: Page, options: Partial<Report> = {}) {
+  await upload(page, options);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  const item = row(page, options.title);
+  await expect(item.getByText("Private", { exact: true })).toBeVisible();
+  return item;
+}
+export async function share(page: Page, comments = false) {
+  await row(page)
+    .getByRole("button", { name: "Share " + report.title })
+    .click();
+  const dialog = page.getByRole("dialog");
+  if (comments) await dialog.getByLabel(/Allow unverified/).check();
+  await dialog.getByRole("button", { name: "Create share link" }).click();
+  const url = await dialog.locator("input[readonly]").inputValue();
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await expect(row(page).getByText("Shared", { exact: true })).toBeVisible();
+  return url;
+}

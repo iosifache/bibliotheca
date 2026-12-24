@@ -269,10 +269,15 @@ npm run dev    # Build the UI and watch the server
 | ------------------------------------------------ | ----------------------------------------------------------- |
 | Rebuild the UI                                   | `npm run build:client`                                      |
 | Check formatting and types                       | `npm run format:check && npm run lint && npm run typecheck` |
-| Run unit and browser tests                       | `npm test && npm run test:browser`                          |
+| Run unit and integration tests                   | `npm test`                                                  |
+| Run one layer                                    | `npm run test:unit` or `npm run test:integration`           |
+| Run browser tests in Chrome                      | `npm run test:browser`                                      |
+| Run a single feature                             | `npm run test:browser -- comments.spec.ts`                  |
 | Test the offline demo                            | `npm run test:demo`                                         |
 | Build and test the executable in `dist/`         | `npm run binary && npm run test:binary`                     |
 | Regenerate the video, animation and social image | `npm run demo:record`                                       |
+
+Browser tests start an isolated server and temporary SQLite database per test. See [browser scenarios](tests/browser), [unit tests](tests/unit) and [integration tests](tests/integration).
 
 Recording requires FFmpeg with H.264 and animated WebP support and uses port 3297. The manual Static demo workflow deploys to Pages only when explicitly selected on a public repository’s `main` branch.
 
