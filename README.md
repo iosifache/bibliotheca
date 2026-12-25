@@ -2,9 +2,16 @@
 
 # Bibliotheca
 
-**Publish a report from your terminal or AI agent. Send one review link.** When you correct the report, your guest can reopen that link and keep the conversation going.
+**Publish artifacts from your terminal or AI agent. Share a link. Collect feedback.**
 
-Bibliotheca is a self-hosted artifact server for one owner. Run a single executable or use Docker Compose. New files are private, and one data directory holds the library.
+Bibliotheca is a lightweight, self-hosted artifact server for HTML, Markdown, images and PDFs. Share interactive reports, prototypes and documents, and keep the same link across revisions.
+
+**One container. One data directory.**
+
+- **Simple deployment.** Run a single Docker container or standalone executable.
+- **Local storage.** Your entire library lives in one directory on a local or mounted filesystem.
+- **No external services.** No database server, Redis, object storage or background workers to manage.
+- **Agent-friendly.** Publish and manage artifacts through the web UI, CLI or MCP.
 
 [![Build workflow](demo/assets/build.svg)](.github/workflows/build.yml)
 [![Releases](demo/assets/releases.svg)](https://github.com/iosifache/bibliotheca/releases)
@@ -46,6 +53,8 @@ The video shows how a guest can reopen the original link after the owner updates
 **Out of scope** is multi-user account management, arbitrary server-side code execution, remote URL imports, multi-file websites and package registries.
 
 ## Setup
+
+Bibliotheca stores metadata in embedded SQLite and artifact files on the filesystem. With Docker, mount a volume or host directory at `/data` to keep your library across container updates. The included Compose file mounts a named volume there by default.
 
 Choose one installation method. Set a unique `ADMIN_PASSWORD` on first start. After signing in, remove it from the environment and use **Access settings** to change it.
 
