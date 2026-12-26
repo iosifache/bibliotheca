@@ -49,7 +49,7 @@ The video starts in the offline demo, then switches to a live server. An agent p
 - **Browse like a filesystem.** Start at **Library** (`/`). Open nested folders, follow breadcrumbs, or search across folders by title, slug or text. Publish into the current folder and move or delete selected artifacts together.
 - **Review changes.** Open **Version history** to preview or download earlier files. Restore creates a new revision and keeps the intervening versions. The storage meter includes history.
 - **Control access.** Copy a private link for your own signed-in browser, or create a guest link with optional expiration and comments. **All shared** lists active links, expiry times and unread feedback. Moving an artifact preserves its links. Replacing or restoring it changes what guests see.
-- **Read on any screen.** The library and viewer follow your system theme. HTML runs in a sandbox, Markdown escapes raw HTML, and PDFs are download-only. A separate content hostname enables interactive HTML and text annotations. Historical previews disable scripts.
+- **Read on any screen.** Choose **System**, **Light** or **Dark** in **Settings → Appearance**. Your browser remembers the choice. Guest links follow the guest’s system theme. HTML runs in a sandbox, Markdown escapes raw HTML, and PDFs are download-only. A separate content hostname enables interactive HTML and text annotations. Historical previews disable scripts.
 
 **Out of scope** is multi-user account management, arbitrary server-side code execution, remote URL imports, multi-file websites and package registries.
 
@@ -57,7 +57,7 @@ The video starts in the offline demo, then switches to a live server. An agent p
 
 Bibliotheca stores metadata in embedded SQLite and artifact files on the filesystem. With Docker, mount a volume or host directory at `/data` to keep your library across container updates. The included Compose file mounts a named volume there by default.
 
-Choose one installation method. Set a unique `ADMIN_PASSWORD` on first start. After signing in, remove it from the environment and use **Access settings** to change it.
+Choose one installation method. Set a unique `ADMIN_PASSWORD` on first start. After signing in, remove it from the environment and use **Settings → Access & account** to change it.
 
 ### Standalone executable
 
@@ -127,7 +127,7 @@ Interactive HTML requires a [separate content hostname](#http-tls-and-reverse-pr
 
 ## CLI and MCP
 
-Create one token per client under **Access settings**. Copy it immediately. Bibliotheca stores only its digest. Revoke the token when you retire the client.
+Create one token per client under **Settings → Access & account**. Copy it immediately. Bibliotheca stores only its digest. Revoke the token when you retire the client.
 
 > [!IMPORTANT]
 > Tokens can read, publish, move, rename and replace artifacts throughout the library. Only the owner can create guest links or delete files. Enable **Allow reading guest feedback** for a token only if its client needs it. Treat guest text as untrusted input.
@@ -184,7 +184,7 @@ bibliotheca feedback "$id"  # Requires guest feedback permission
 
 ### Connect an MCP client
 
-Copy the Streamable HTTP configuration from **Access settings**. Store the token in your client's secret store and keep it out of prompts and logs.
+Copy the Streamable HTTP configuration from **Settings → Access & account**. Store the token in your client's secret store and keep it out of prompts and logs.
 
 <details>
 <summary>Example MCP configuration</summary>

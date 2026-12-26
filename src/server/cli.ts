@@ -71,7 +71,8 @@ export async function cli(args: string[]) {
   };
   if (params.length !== arity[command]) throw Error(help);
   const token = process.env.BIBLIOTHECA_TOKEN;
-  if (!token) throw Error("Set BIBLIOTHECA_TOKEN from Access settings");
+  if (!token)
+    throw Error("Set BIBLIOTHECA_TOKEN from Settings → Access & account");
   const url = new URL(
     "/mcp",
     values.url || process.env.BIBLIOTHECA_URL || "http://localhost:3000",

@@ -1,3 +1,4 @@
+import { currentTheme, chooseTheme } from "@/lib/theme";
 import { Revisions } from "@/components/Revisions";
 import { UploadFields } from "@/components/UploadFields";
 import { fileDefaults, type Draft } from "@/lib/uploads";
@@ -22,7 +23,12 @@ import {
   Folder,
   FolderCog,
   History,
-  Link2,
+  Settings,
+  Monitor,
+  Sun,
+  Moon,
+  ChevronRight,
+  Library,
   LogOut,
   MessageSquare,
   Pencil,
@@ -486,7 +492,7 @@ function PreviewDialog({
           <iframe
             title={`Preview ${artifact?.title}`}
             className="h-full w-full border-0 bg-white"
-            src={offline ? undefined : `${url}&admin=1`}
+            src={offline ? undefined : `${url}&admin=1&theme=${currentTheme()}`}
             srcDoc={offline ? url : undefined}
             sandbox={offline ? "allow-scripts" : undefined}
           />
@@ -851,7 +857,7 @@ function FoldersDialog({
           .map((folder) => (
             <div
               key={folder.id}
-              className="flex flex-wrap items-center gap-3 rounded-lg border p-3"
+              className="flex flex-wrap items-center gap-2 rounded-md border px-2 py-1.5"
             >
               <Folder className="h-4 w-4 text-muted-foreground" />
               <div className="min-w-0 flex-1">
@@ -920,15 +926,20 @@ function FoldersDialog({
   );
 }
 
-function McpSetupDialog({
+function SettingsDialog({
+  readOnly,
+  signOut,
   open,
   onOpenChange,
   api,
 }: {
+  readOnly: boolean;
+  signOut: () => Promise<void>;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   api: (path: string, options?: RequestInit) => Promise<unknown>;
 }) {
+  const [theme, setTheme] = useState(currentTheme);
   const [configuration, setConfiguration] = useState<McpConfiguration | null>(
     null,
   );
@@ -946,8 +957,8 @@ function McpSetupDialog({
   useEffect(() => {
     setConfiguration(null);
     setError("");
-    if (open) void refresh().catch((e) => setError(e.message));
-  }, [open, refresh]);
+    if (open && !readOnly) void refresh().catch((e) => setError(e.message));
+  }, [open, refresh, readOnly]);
   async function submit(
     event: FormEvent<HTMLFormElement>,
     action: "tokens" | "password",
@@ -1016,146 +1027,207 @@ function McpSetupDialog({
   }
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="min-w-0 max-h-[90dvh] overflow-y-auto overflow-x-hidden sm:max-w-2xl">
+      <DialogContent className="min-w-0 max-h-[90dvh] overflow-y-auto overflow-x-hidden sm:max-w-xl gap-4 p-5">
         <DialogHeader>
-          <DialogTitle>Access settings</DialogTitle>
-          <DialogDescription>
-            MCP tokens can read and update all artifacts. Create a separate
-            token for each client.
+          <DialogTitle>Settings</DialogTitle>
+          <DialogDescription className="sr-only">
+            Appearance and account preferences
           </DialogDescription>
         </DialogHeader>
-        {error && <p className="text-sm text-destructive">{error}</p>}
-        <div className="min-w-0 space-y-4">
-          <details className="rounded-md border p-3 text-sm">
-            <summary className="cursor-pointer font-medium">
-              Change admin password
-            </summary>
-            <form
-              className="mt-3 space-y-2"
-              onSubmit={(e) => void submit(e, "password")}
-            >
-              <Input
-                type="password"
-                name="current"
-                autoComplete="current-password"
-                required
-                placeholder="Current password"
-                aria-label="Current password"
-              />
-              <Input
-                type="password"
-                name="password"
-                autoComplete="new-password"
-                required
-                minLength={12}
-                placeholder="New password (12+ characters)"
-                aria-label="New password"
-              />
-              <Button disabled={busy}>Save and sign out everywhere</Button>
-            </form>
-          </details>
-          <div className="space-y-1.5">
-            <p className="text-sm font-medium">MCP URL</p>
-            <div className="flex min-w-0 gap-2">
-              <Input
-                readOnly
-                value={url}
-                aria-label="MCP URL"
-                className="min-w-0"
-              />
-              <Button
-                size="icon"
-                variant="outline"
-                onClick={() => void copy(url)}
-                aria-label="Copy MCP URL"
+        <section aria-labelledby="appearance" className="min-w-0 space-y-2">
+          <h3 id="appearance" className="font-semibold text-sm">
+            Appearance
+          </h3>
+          <div className="flex gap-1 rounded-lg bg-muted p-1">
+            {(
+              [
+                ["system", "System", Monitor],
+                ["light", "Light", Sun],
+                ["dark", "Dark", Moon],
+              ] as const
+            ).map(([value, label, Icon]) => (
+              <button
+                type="button"
+                key={value}
+                aria-pressed={theme === value}
+                className="flex flex-1 items-center justify-center gap-1.5 rounded-md py-2 text-sm text-muted-foreground hover:text-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-sm"
+                onClick={() => {
+                  chooseTheme(value);
+                  setTheme(value);
+                }}
               >
-                <Copy className="h-4 w-4" />
-              </Button>
-            </div>
-          </div>
-          <div className="space-y-2 text-sm">
-            <h3 className="font-medium">Access tokens</h3>
-            {tokens.map((t) => (
-              <div
-                key={t.id}
-                className="flex items-center justify-between gap-2"
-              >
-                <span className="truncate">
-                  {t.name}
-                  {t.feedback ? " · Guest feedback" : ""}
-                </span>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => void revoke(t.id)}
-                >
-                  Revoke
-                </Button>
-              </div>
+                <Icon className="size-4" />
+                {label}
+              </button>
             ))}
-            <form
-              className="grid gap-2"
-              onSubmit={(e) => void submit(e, "tokens")}
-            >
-              <Input
-                className="min-w-0"
-                required
-                maxLength={64}
-                name="name"
-                placeholder="Token name"
-                aria-label="Token name"
-              />
-              <label>
-                <input name="feedback" type="checkbox" /> Allow reading guest
-                feedback
-              </label>
-              <Button disabled={busy}>Create token</Button>
-            </form>
           </div>
-          {configuration && (
+        </section>
+        <section
+          aria-labelledby="account"
+          className="min-w-0 space-y-3 border-t pt-3"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <h3 id="account" className="font-semibold text-sm">
+              Access &amp; account
+            </h3>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={busy}
+              onClick={() => void signOut().catch((e) => setError(e.message))}
+            >
+              <LogOut className="size-4" />
+              Sign out
+            </Button>
+          </div>
+          {error && (
+            <p role="alert" className="text-sm text-destructive">
+              {error}
+            </p>
+          )}
+          {readOnly ? (
+            <p className="text-sm text-muted-foreground">
+              Password and token management are unavailable in this read-only
+              demo.
+            </p>
+          ) : (
             <>
-              <p className="text-sm">
-                Copy this token now. It will only be shown once.
-              </p>
+              <details className="rounded-md border p-3 text-sm">
+                <summary className="cursor-pointer font-medium">
+                  Change admin password
+                </summary>
+                <form
+                  className="mt-3 space-y-2"
+                  onSubmit={(e) => void submit(e, "password")}
+                >
+                  <Input
+                    type="password"
+                    name="current"
+                    autoComplete="current-password"
+                    required
+                    placeholder="Current password"
+                    aria-label="Current password"
+                  />
+                  <Input
+                    type="password"
+                    name="password"
+                    autoComplete="new-password"
+                    required
+                    minLength={12}
+                    placeholder="New password (12+ characters)"
+                    aria-label="New password"
+                  />
+                  <Button disabled={busy}>Save and sign out everywhere</Button>
+                </form>
+              </details>
               <div className="space-y-1.5">
-                <p className="text-sm font-medium">Bearer credential</p>
+                <p className="text-sm font-medium">MCP URL</p>
                 <div className="flex min-w-0 gap-2">
                   <Input
                     readOnly
-                    value={configuration.bearerToken}
-                    aria-label="MCP bearer credential"
-                    className="min-w-0 font-mono text-xs"
+                    value={url}
+                    aria-label="MCP URL"
+                    className="min-w-0"
                   />
                   <Button
                     size="icon"
                     variant="outline"
-                    onClick={() => void copy(configuration.bearerToken)}
-                    aria-label="Copy MCP bearer credential"
+                    onClick={() => void copy(url)}
+                    aria-label="Copy MCP URL"
                   >
                     <Copy className="h-4 w-4" />
                   </Button>
                 </div>
               </div>
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between gap-2">
-                  <p className="text-sm font-medium">
-                    Generic agent configuration
-                  </p>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => void copy(agentConfiguration)}
+              <div className="space-y-2 text-sm">
+                <h4 className="font-medium">Access tokens</h4>
+                <p className="text-xs text-muted-foreground">
+                  Tokens can read and update all artifacts. Create a separate
+                  token for each client.
+                </p>
+                {tokens.map((t) => (
+                  <div
+                    key={t.id}
+                    className="flex items-center justify-between gap-2"
                   >
-                    <Copy className="h-4 w-4" /> Copy JSON
-                  </Button>
-                </div>
-                <pre className="max-h-72 w-full max-w-full overflow-auto whitespace-pre-wrap break-all rounded-md border bg-neutral-950 p-4 text-xs text-neutral-100">
-                  <code>{agentConfiguration}</code>
-                </pre>
+                    <span className="truncate">
+                      {t.name}
+                      {t.feedback ? " · Guest feedback" : ""}
+                    </span>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => void revoke(t.id)}
+                    >
+                      Revoke
+                    </Button>
+                  </div>
+                ))}
+                <form
+                  className="grid gap-2"
+                  onSubmit={(e) => void submit(e, "tokens")}
+                >
+                  <Input
+                    className="min-w-0"
+                    required
+                    maxLength={64}
+                    name="name"
+                    placeholder="Token name"
+                    aria-label="Token name"
+                  />
+                  <label>
+                    <input name="feedback" type="checkbox" /> Allow reading
+                    guest feedback
+                  </label>
+                  <Button disabled={busy}>Create token</Button>
+                </form>
               </div>
+              {configuration && (
+                <>
+                  <p className="text-sm">
+                    Copy this token now. It will only be shown once.
+                  </p>
+                  <div className="space-y-1.5">
+                    <p className="text-sm font-medium">Bearer credential</p>
+                    <div className="flex min-w-0 gap-2">
+                      <Input
+                        readOnly
+                        value={configuration.bearerToken}
+                        aria-label="MCP bearer credential"
+                        className="min-w-0 font-mono text-xs"
+                      />
+                      <Button
+                        size="icon"
+                        variant="outline"
+                        onClick={() => void copy(configuration.bearerToken)}
+                        aria-label="Copy MCP bearer credential"
+                      >
+                        <Copy className="h-4 w-4" />
+                      </Button>
+                    </div>
+                  </div>
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-sm font-medium">
+                        Generic agent configuration
+                      </p>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => void copy(agentConfiguration)}
+                      >
+                        <Copy className="h-4 w-4" /> Copy JSON
+                      </Button>
+                    </div>
+                    <pre className="max-h-72 w-full max-w-full overflow-auto whitespace-pre-wrap break-all rounded-md border bg-neutral-950 p-4 text-xs text-neutral-100">
+                      <code>{agentConfiguration}</code>
+                    </pre>
+                  </div>
+                </>
+              )}
             </>
-          )}{" "}
-        </div>
+          )}
+        </section>
       </DialogContent>
     </Dialog>
   );
@@ -1284,7 +1356,7 @@ export default function App({ offline }: { offline?: OfflineLibrary }) {
     useState<SortDirection>("descending");
   const [uploadOpen, setUploadOpen] = useState(false);
   const [foldersOpen, setFoldersOpen] = useState(false);
-  const [mcpSetupOpen, setMcpSetupOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [replaceArtifact, setReplaceArtifact] = useState<Artifact | null>(null);
   const [renameArtifact, setRenameArtifact] = useState<Artifact | null>(null);
   const [previewArtifact, setPreviewArtifact] = useState<Artifact | null>(null);
@@ -1572,7 +1644,7 @@ export default function App({ offline }: { offline?: OfflineLibrary }) {
         <img
           src={logo}
           alt="Loading Bibliotheca"
-          className="size-16 motion-safe:animate-pulse"
+          className="brand-logo size-12 motion-safe:animate-pulse"
         />
       </main>
     );
@@ -1607,43 +1679,42 @@ export default function App({ offline }: { offline?: OfflineLibrary }) {
         }
       }}
     >
-      <header className="border-b bg-white/75 backdrop-blur">
-        <div className="mx-auto flex max-w-[1500px] flex-wrap items-center gap-1 sm:gap-4 px-4 py-4">
-          <img src={logo} alt="" className="size-10 shrink-0" />
-          <div className="flex-1">
-            <h1 className="text-lg font-semibold tracking-tight">
-              Bibliotheca
-            </h1>
-            <p className="text-xs text-muted-foreground">
-              {offline
-                ? "Read-only demo"
-                : "Private catalog and controlled sharing"}
-            </p>
+      <header className="border-b bg-card">
+        <div className="mx-auto flex flex-wrap max-w-[1400px] items-center gap-x-2 gap-y-1 sm:gap-x-4 px-4 py-2 sm:px-6">
+          <img src={logo} alt="" className="brand-logo size-8 shrink-0" />
+          <h1 className="font-semibold tracking-tight">Bibliotheca</h1>
+          {offline && (
+            <Badge
+              variant="secondary"
+              className="max-[360px]:px-1.5 max-[360px]:text-[10px]"
+            >
+              Read-only demo
+            </Badge>
+          )}
+          <div className="flex-1" />
+          <div className="order-last flex w-full items-center gap-3 whitespace-nowrap text-xs text-muted-foreground sm:order-none sm:block sm:w-auto">
+            Storage · {sizeLabel(storage.used)} / {sizeLabel(storage.limit)}
+            <progress
+              className="sm:mt-1 block h-1 min-w-0 w-full accent-foreground"
+              aria-label="Storage used"
+              value={storage.used}
+              max={storage.limit}
+            />
           </div>
           <Button
-            disabled={!!offline}
+            size="sm"
             variant="ghost"
-            onClick={() => setMcpSetupOpen(true)}
-            aria-label="Access settings"
-            title="Access settings"
+            className="max-sm:w-9 max-sm:px-0"
+            onClick={() => setSettingsOpen(true)}
+            aria-label="Settings"
+            title="Settings"
           >
-            <Link2 className="h-4 w-4" />
-            <span className="hidden sm:inline">Access settings</span>
-          </Button>
-          <Button
-            variant="ghost"
-            onClick={async () => {
-              if (offline) return offline.signOut();
-              await api("/api/logout", { method: "POST" });
-              setAuth("guest");
-            }}
-          >
-            <LogOut className="h-4 w-4" />
-            Sign out
+            <Settings className="size-4" />
+            <span className="hidden sm:inline">Settings</span>
           </Button>
         </div>
       </header>
-      <div className="mx-auto max-w-[1500px] space-y-5 p-5 lg:p-8">
+      <div className="mx-auto max-w-[1400px] space-y-3 px-3 py-4 sm:px-6 sm:py-5">
         {notice && (
           <div
             role="alert"
@@ -1653,38 +1724,30 @@ export default function App({ offline }: { offline?: OfflineLibrary }) {
             <button onClick={() => setNotice("")}>Dismiss</button>
           </div>
         )}
-        <section className="flex flex-col gap-4 lg:flex-row lg:items-end">
+        <section className="flex flex-col gap-2 sm:flex-row sm:items-center">
           <div className="flex-1">
-            <p className="mb-1 text-sm font-medium">Search catalog</p>
             <div className="relative">
               <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
               <Input
-                className="pl-9"
+                className="h-9 pl-9 bg-card"
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
-                placeholder="Title, slug, or HTML/Markdown text"
+                placeholder="Search by title, slug or content"
                 aria-label="Search catalog"
               />
             </div>
           </div>
-          <div className="text-xs text-muted-foreground">
-            Storage · {sizeLabel(storage.used)} / {sizeLabel(storage.limit)}
-            <progress
-              className="mt-1 block w-full accent-foreground"
-              aria-label="Storage used"
-              value={storage.used}
-              max={storage.limit}
-            />
-          </div>
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap gap-2 max-sm:[&>button]:flex-1 max-sm:[&>button]:px-2">
             <Button
-              variant="outline"
+              size="sm"
+              variant={shared ? "secondary" : "outline"}
               aria-pressed={shared}
               onClick={() => navigate(shared ? "" : "shared")}
             >
               All shared
             </Button>
             <Button
+              size="sm"
               disabled={!!offline}
               variant="outline"
               onClick={() => setFoldersOpen(true)}
@@ -1693,6 +1756,7 @@ export default function App({ offline }: { offline?: OfflineLibrary }) {
               Folders
             </Button>
             <Button
+              size="sm"
               disabled={!!offline}
               onClick={() => {
                 setInitial([]);
@@ -1704,44 +1768,6 @@ export default function App({ offline }: { offline?: OfflineLibrary }) {
             </Button>
           </div>
         </section>
-        <nav
-          aria-label="Breadcrumb"
-          className="flex flex-wrap gap-2 text-sm font-medium"
-        >
-          <button onClick={() => navigate("")}>Library</button>
-          {crumbs.map((f) => (
-            <span key={f.id}>
-              /{" "}
-              <button className="break-all" onClick={() => navigate(f.id)}>
-                {f.name}
-              </button>
-            </span>
-          ))}
-          {shared && <span>/ All shared</span>}
-          {search.trim() && (
-            <span>· {shared ? "Search shared" : "Search all folders"}</span>
-          )}
-        </nav>
-        {children.length > 0 && (
-          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-            {children.map((f) => (
-              <Button
-                key={f.id}
-                variant="outline"
-                className="justify-start bg-card"
-                onClick={() => navigate(f.id)}
-              >
-                <Folder className="size-4 shrink-0" />
-                <span className="truncate">
-                  {search.trim() ? f.path : f.name}
-                </span>
-                <span className="ml-auto text-xs text-muted-foreground">
-                  {f.artifactCount}
-                </span>
-              </Button>
-            ))}
-          </div>
-        )}
         {checked.length > 0 && (
           <div className="flex flex-wrap items-center gap-3 text-sm">
             {checked.length} selected
@@ -1784,15 +1810,52 @@ export default function App({ offline }: { offline?: OfflineLibrary }) {
             {copied}
           </p>
         )}
-        <Card className="overflow-hidden bg-card">
-          <CardHeader className="flex-row items-center justify-between space-y-0">
-            <div>
-              <CardTitle>Artifacts</CardTitle>
-              <CardDescription>
-                {sortedArtifacts.length} result
-                {sortedArtifacts.length === 1 ? "" : "s"}
-              </CardDescription>
-            </div>
+        <Card className="overflow-hidden rounded-lg shadow-none">
+          <CardHeader className="flex-row items-center gap-2 space-y-0 px-3 py-1.5 sm:px-4">
+            <CardTitle className="sr-only">Artifacts</CardTitle>
+            <nav
+              aria-label="Breadcrumb"
+              className="flex min-w-0 flex-1 flex-wrap items-center gap-1 text-sm font-medium"
+            >
+              <button
+                className="flex items-center gap-2 text-muted-foreground aria-[current=page]:text-foreground"
+                aria-current={!shared && !folderId ? "page" : undefined}
+                onClick={() => navigate("")}
+              >
+                <Library className="size-4" />
+                Library
+              </button>
+              {crumbs.map((f) => (
+                <span
+                  key={f.id}
+                  className="inline-flex min-w-0 items-center gap-1"
+                >
+                  <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" />
+                  <button
+                    className="break-all text-muted-foreground aria-[current=page]:text-foreground"
+                    aria-current={f.id === folderId ? "page" : undefined}
+                    onClick={() => navigate(f.id)}
+                  >
+                    {f.name}
+                  </button>
+                </span>
+              ))}
+              {shared && (
+                <>
+                  <ChevronRight className="size-3.5 text-muted-foreground" />
+                  <span aria-current="page">All shared</span>
+                </>
+              )}
+              {search.trim() && (
+                <span className="text-xs text-muted-foreground">
+                  · {shared ? "Search shared" : "Search all folders"}
+                </span>
+              )}
+            </nav>
+            <CardDescription className="text-xs">
+              {sortedArtifacts.length} result
+              {sortedArtifacts.length === 1 ? "" : "s"}
+            </CardDescription>
             <Button
               size="icon"
               variant="ghost"
@@ -1804,7 +1867,33 @@ export default function App({ offline }: { offline?: OfflineLibrary }) {
               />
             </Button>
           </CardHeader>
-          <CardContent className="overflow-x-auto p-0">
+          <CardContent className="overflow-x-auto border-t p-0">
+            {children.length > 0 && (
+              <div role="group" aria-label="Subfolders" className="divide-y">
+                {children.map((f) => (
+                  <button
+                    type="button"
+                    key={f.id}
+                    onClick={() => navigate(f.id)}
+                    className="group flex w-full items-center gap-2.5 px-4 py-2 text-sm hover:bg-muted/60 focus-visible:bg-muted"
+                  >
+                    <Folder
+                      className="size-4 shrink-0 fill-amber-300 stroke-amber-600"
+                      strokeWidth={1.5}
+                    />
+                    <span className="truncate font-medium">
+                      {search.trim() ? f.path : f.name}
+                    </span>
+                    <span className="text-xs tabular-nums text-muted-foreground">
+                      {f.artifactCount}{" "}
+                      {f.artifactCount === 1 ? "artifact" : "artifacts"}
+                    </span>
+                    <ChevronRight className="ml-auto size-4 text-muted-foreground group-hover:text-foreground" />
+                  </button>
+                ))}
+              </div>
+            )}
+
             {sortedArtifacts.length ? (
               <table className="data-table">
                 <thead>
@@ -1900,7 +1989,7 @@ export default function App({ offline }: { offline?: OfflineLibrary }) {
                       <td>
                         <Badge variant="outline">{artifact.fileType}</Badge>
                       </td>
-                      <td className="whitespace-nowrap text-sm text-muted-foreground">
+                      <td className="whitespace-nowrap text-xs text-muted-foreground">
                         {sizeLabel(artifact.sizeBytes)}
                       </td>
                       <td>
@@ -1926,7 +2015,7 @@ export default function App({ offline }: { offline?: OfflineLibrary }) {
                       <td>
                         <Select
                           disabled={!!offline}
-                          className="h-9 w-36"
+                          className="h-8 w-32 border-transparent bg-transparent pl-1 text-xs shadow-none hover:border-input"
                           value={artifact.folderId ?? ""}
                           onChange={(event) =>
                             void moveArtifact(
@@ -1944,11 +2033,19 @@ export default function App({ offline }: { offline?: OfflineLibrary }) {
                           ))}
                         </Select>
                       </td>
-                      <td className="whitespace-nowrap text-sm text-muted-foreground">
-                        {new Date(artifact.updatedAt).toLocaleString()}
+                      <td className="whitespace-nowrap text-xs text-muted-foreground">
+                        <time
+                          dateTime={artifact.updatedAt}
+                          title={new Date(artifact.updatedAt).toLocaleString()}
+                        >
+                          {new Date(artifact.updatedAt).toLocaleDateString(
+                            undefined,
+                            { month: "short", day: "numeric", year: "numeric" },
+                          )}
+                        </time>
                       </td>
                       <td>
-                        <div className="flex flex-wrap justify-end gap-1">
+                        <div className="flex flex-wrap justify-end gap-0.5">
                           <Button
                             size="icon"
                             variant="ghost"
@@ -2060,8 +2157,12 @@ export default function App({ offline }: { offline?: OfflineLibrary }) {
                 </tbody>
               </table>
             ) : (
-              <div className="grid place-items-center gap-3 px-6 py-20 text-center">
-                <img src={logo} alt="" className="size-16 opacity-25" />
+              <div className="grid place-items-center gap-2 px-4 py-7 text-center">
+                <img
+                  src={logo}
+                  alt=""
+                  className="brand-logo size-9 opacity-30"
+                />
                 <div>
                   <p className="font-medium">No artifacts found</p>
                   <p className="text-sm text-muted-foreground">
@@ -2079,9 +2180,16 @@ export default function App({ offline }: { offline?: OfflineLibrary }) {
           </CardContent>
         </Card>
       </div>
-      <McpSetupDialog
-        open={mcpSetupOpen}
-        onOpenChange={setMcpSetupOpen}
+      <SettingsDialog
+        readOnly={!!offline}
+        signOut={async () => {
+          if (offline) return offline.signOut();
+          await api("/api/logout", { method: "POST" });
+          setSettingsOpen(false);
+          setAuth("guest");
+        }}
+        open={settingsOpen}
+        onOpenChange={setSettingsOpen}
         api={api}
       />
       {historyItem && (

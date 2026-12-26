@@ -334,7 +334,7 @@ export function createAdminApi(
         throw new ArtifactError("download_only", "Download PDF to view");
       const html =
         artifact.fileType === "markdown"
-          ? renderMarkdown(contents.toString())
+          ? renderMarkdown(contents.toString(), req.query.theme)
           : artifact.fileType === "html"
             ? contents.toString()
             : `<img style="max-width:100%" src="data:${artifact.mediaType};base64,${contents.toString("base64")}">`;

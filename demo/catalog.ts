@@ -1,3 +1,4 @@
+import { currentTheme } from "@/lib/theme";
 import { renderShareShell } from "../src/server/share-shell";
 import logo from "../src/client/public/bibliotheca.svg?inline";
 import touchControls from "./touch.js?raw";
@@ -37,7 +38,8 @@ const catalog = [
   },
 ];
 function preview(source: string, format: string) {
-  const doc = format === "Markdown" ? renderMarkdown(source) : source;
+  const doc =
+    format === "Markdown" ? renderMarkdown(source, currentTheme()) : source;
   const policy = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src ${format === "HTML" ? "'unsafe-inline'" : "'none'"}; base-uri 'none'; form-action 'none'">`;
   const controls = format === "HTML" ? `<script>${touchControls}</script>` : "";
   return doc.replace(
@@ -159,6 +161,7 @@ export const library = {
       data: {
         artifact,
         comments,
+        theme: currentTheme(),
         document: preview(item.versions.at(-1)!, item.format),
       },
     });

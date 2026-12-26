@@ -1,3 +1,4 @@
+import { currentTheme } from "@/lib/theme";
 import { useState, useEffect } from "react";
 import { Button } from "./ui/button";
 import {
@@ -60,7 +61,9 @@ export function Revisions({
         await refresh();
         close();
       } else {
-        const { html } = (await api(url + "?preview=1")) as { html: string };
+        const { html } = (await api(
+          url + "?preview=1&theme=" + currentTheme(),
+        )) as { html: string };
         setPreview(
           `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">` +
             html,

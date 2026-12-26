@@ -41,15 +41,15 @@ export function LoginForm({
   }
   return (
     <main className="grid min-h-screen place-items-center p-4">
-      <Card className="w-full max-w-md border-border bg-card shadow-2xl backdrop-blur">
-        <CardHeader className="space-y-4 text-center">
-          <img src={logo} alt="" className="mx-auto size-16" />
+      <Card className="w-full max-w-sm rounded-lg border-border bg-card shadow-sm">
+        <CardHeader className="space-y-2 p-5 pb-4 text-center">
+          <img src={logo} alt="" className="brand-logo mx-auto size-11" />
           <div>
-            <CardTitle className="text-2xl">Bibliotheca</CardTitle>
+            <CardTitle className="text-xl">Bibliotheca</CardTitle>
             <CardDescription className="mt-2">{description}</CardDescription>
           </div>
         </CardHeader>
-        <CardContent>
+        <CardContent className="px-5 pb-5">
           <form onSubmit={submit} className="grid gap-4">
             <label className="field-label">
               {label}

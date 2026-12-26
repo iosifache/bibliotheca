@@ -161,10 +161,21 @@ try {
   await shot(
     sample,
     "DEMO",
-    "Start in the library. Open a folder or select a guide.",
+    "Start at the library root. Browse files and folders.",
     2.1,
-    guide,
+    sample.getByRole("button", { name: "Settings" }),
   );
+  await sample.getByRole("button", { name: "Settings" }).click();
+  await sample.getByRole("button", { name: "Dark", exact: true }).click();
+  await shot(
+    sample,
+    "DEMO",
+    "Choose light, dark or your system theme in Settings.",
+    1.7,
+    sample.getByRole("button", { name: "Dark", exact: true }),
+  );
+  await sample.getByRole("button", { name: "Close", exact: true }).click();
+  await shot(sample, "DEMO", "Open a guide from the library.", 1.2, guide);
   await guide.click();
   const frame = sample
     .frameLocator('iframe[title^="Preview "]')

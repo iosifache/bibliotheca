@@ -13,6 +13,11 @@ test("nested navigation, root, history, default destination and global search", 
 }) => {
   await create(owner, "Research");
   await owner.getByRole("button", { name: /Research/ }).click();
+  await expect(
+    owner
+      .getByRole("navigation", { name: "Breadcrumb" })
+      .locator('[aria-current="page"]'),
+  ).toHaveText("Research");
   await create(owner, "Models");
   await owner.getByRole("button", { name: /Models/ }).click();
   const item = await publish(owner);

@@ -14,7 +14,9 @@ test("wrong password keeps the library closed and allows a retry", async ({
 });
 test("session survives refresh until explicit sign out", async ({ owner }) => {
   await owner.reload();
-  await owner.getByRole("button", { name: "Sign out" }).click();
+  await expect(owner.getByRole("button", { name: "Sign out" })).toHaveCount(0);
+  await owner.getByRole("button", { name: "Settings" }).click();
+  await owner.getByRole("button", { name: "Sign out", exact: true }).click();
   await expect(owner.getByLabel("Admin password")).toBeVisible();
   await owner.reload();
   await expect(owner.getByLabel("Admin password")).toHaveValue("");
@@ -28,7 +30,7 @@ test("changing the password invalidates both owner sessions and the old password
   const second = await browser.newPage({ baseURL });
   try {
     await login(second);
-    await owner.getByRole("button", { name: "Access settings" }).click();
+    await owner.getByRole("button", { name: "Settings" }).click();
     const dialog = owner.getByRole("dialog");
     await dialog.getByText("Change admin password").click();
     await dialog.getByLabel("Current password").fill(password);

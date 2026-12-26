@@ -51,7 +51,7 @@ test("CLI publish and replace update the web library and the same guest link", a
   );
   await cli("move", artifactId, "/");
   await expect(cli("feedback", artifactId)).rejects.toThrow();
-  await owner.getByRole("button", { name: "Access settings" }).click();
+  await owner.getByRole("button", { name: "Settings" }).click();
   const settings = owner.getByRole("dialog");
   await settings.getByLabel("Token name").fill("Reviews");
   await settings.getByLabel("Allow reading guest feedback").check();

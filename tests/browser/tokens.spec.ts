@@ -10,7 +10,7 @@ test("mobile setup shows a credential once and copies usable client configuratio
       origin: baseURL,
     });
   await owner.setViewportSize({ width: 390, height: 844 });
-  const settings = owner.getByRole("button", { name: "Access settings" });
+  const settings = owner.getByRole("button", { name: "Settings" });
   await settings.click();
   const dialog = owner.getByRole("dialog");
   const url = baseURL + "/mcp";
@@ -55,7 +55,7 @@ test("revoking one token disconnects only that client", async ({
   owner,
   request,
 }) => {
-  await owner.getByRole("button", { name: "Access settings" }).click();
+  await owner.getByRole("button", { name: "Settings" }).click();
   const dialog = owner.getByRole("dialog");
   async function issue(name: string) {
     await dialog.getByLabel("Token name").fill(name);

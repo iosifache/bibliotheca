@@ -40,7 +40,17 @@ try {
     await expect(reports).toBeVisible();
     await expect(page.locator("iframe")).toHaveCount(0);
     await expect(button("Publish")).toBeDisabled();
-    await expect(button("Access settings")).toBeDisabled();
+    await expect(button("Sign out")).toHaveCount(0);
+    await button("Settings").click();
+    await expect(page.getByLabel("Token name")).toHaveCount(0);
+    const choice = width === 390 ? "Light" : "Dark";
+    await button(choice).click();
+    await expect(page.locator("html")).toHaveCSS(
+      "color-scheme",
+      choice.toLowerCase(),
+    );
+    await button("System").click();
+    await close.click();
     await expect(page.getByLabel("Select all")).toBeDisabled();
     await expect(
       page.getByLabel("Folder for Inside a language model"),
@@ -112,7 +122,8 @@ try {
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth),
     ).toBeLessThanOrEqual(width);
-    await page.getByRole("button", { name: "Sign out" }).click();
+    await button("Settings").click();
+    await button("Sign out").click();
     await expect(password).toHaveValue("bibliotheca-demo");
     await enter.click();
     await expect(llm).toBeVisible();

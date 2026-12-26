@@ -243,6 +243,7 @@ export function createContentApp(
     artifact: ArtifactRecord,
     response: Response,
     download: boolean,
+    theme?: unknown,
   ): Promise<void> {
     const contents = await artifacts.readArtifactFile(artifact);
     response.setHeader("Cache-Control", "private, no-store");
@@ -278,7 +279,9 @@ export function createContentApp(
       response
         .type("html")
         .send(
-          injectAnnotationBridge(renderMarkdown(contents.toString("utf8"))),
+          injectAnnotationBridge(
+            renderMarkdown(contents.toString("utf8"), theme),
+          ),
         );
       return;
     }
@@ -350,7 +353,7 @@ export function createContentApp(
         grant,
         "content",
       );
-      await sendArtifact(artifact, response, false);
+      await sendArtifact(artifact, response, false, request.query.theme);
     },
   );
 
