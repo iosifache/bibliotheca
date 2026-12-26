@@ -64,7 +64,7 @@ Choose one installation method. Set a unique `ADMIN_PASSWORD` (up to 1,024 chara
 
 Extract a [release archive](https://github.com/iosifache/bibliotheca/releases) or a [Build workflow artifact](https://github.com/iosifache/bibliotheca/actions/workflows/build.yml). The executable includes the UI, runtime and SQLite.
 
-**Linux and macOS** · amd64 or arm64, using Bash
+**Linux** (amd64 or arm64) and **macOS** (Apple silicon) · Bash
 
 ```bash
 ./bibliotheca version
