@@ -1,5 +1,7 @@
 name: Static demo
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
     inputs:
       publish:
@@ -25,12 +27,13 @@ jobs:
           name: bibliotheca-demo
           path: dist/demo/index.html
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5
-        if: inputs.publish && github.ref == 'refs/heads/main' && !github.event.repository.private
+        if: (github.event_name == 'push' || inputs.publish) && github.ref == 'refs/heads/main' && !github.event.repository.private
         with:
           path: dist/demo
   deploy:
-    if: inputs.publish && github.ref == 'refs/heads/main' && !github.event.repository.private
+    if: (github.event_name == 'push' || inputs.publish) && github.ref == 'refs/heads/main' && !github.event.repository.private
     needs: build
+    concurrency: github-pages
     runs-on: ubuntu-latest
     permissions:
       pages: write

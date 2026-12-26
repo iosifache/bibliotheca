@@ -18,16 +18,18 @@ Bibliotheca is a lightweight, self-hosted artifact server for HTML, Markdown, im
 [![Releases](demo/assets/releases.svg)](https://github.com/iosifache/bibliotheca/releases)
 [![License](https://img.shields.io/badge/license-Apache_2.0-blue)](LICENSE)
 
-**[Try the offline demo](#read-only-demo)** · [Standalone executable](#standalone-executable) · [Docker Compose](#docker-compose) · [CLI and MCP](#cli-and-mcp)
+**[Try the live demo](https://iosifache.github.io/bibliotheca/)** · [Standalone executable](#standalone-executable) · [Docker Compose](#docker-compose) · [CLI and MCP](#cli-and-mcp)
 
 [![A guest reviews an agent-published report and sees the revision through the original link](demo/assets/demo.webp)](demo/assets/demo.mp4)
 
 ## Read-only demo
 
-Open `index.html` from the `bibliotheca-demo` artifact of a [Static demo run](https://github.com/iosifache/bibliotheca/actions/workflows/demo.yml). Select **Sign in** with the prefilled demo password (`bibliotheca-demo`). You’ll start at the library root, just as you would on a live server. The demo uses the same views with local sample files and editing disabled. It works offline. Refresh to start over.
+[Open the live demo](https://iosifache.github.io/bibliotheca/) and select **Sign in** with the prefilled password (`bibliotheca-demo`). Explore the sample library, switch themes and try the interactive guides. Editing is disabled. Refresh to start over.
 
 <details>
-<summary>Build the offline demo from source with Node.js 26</summary>
+<summary>Run the demo offline</summary>
+
+Download the `bibliotheca-demo` artifact from a successful [Static demo run](https://github.com/iosifache/bibliotheca/actions/workflows/demo.yml), extract it and open `index.html`. Alternatively, build it from source with Node.js 26.
 
 ```sh
 npm ci
@@ -309,7 +311,7 @@ npm run dev    # Build the UI and watch the server
 
 Browser tests start an isolated server and temporary SQLite database per test. See [browser scenarios](tests/browser), [unit tests](tests/unit) and [integration tests](tests/integration).
 
-Recording requires FFmpeg with H.264 and animated WebP support and uses port 3297. The manual Static demo workflow deploys to Pages only when explicitly selected on a public repository’s `main` branch.
+Recording requires FFmpeg with H.264 and animated WebP support and uses port 3297. Each push to `main` builds and tests the demo, then deploys it to GitHub Pages when the repository is public. Manual runs build and test by default. Select **Deploy the demo to GitHub Pages** on `main` to republish.
 
 Send focused pull requests with regression tests. Report security concerns privately via [SECURITY.md](.github/SECURITY.md).
 
