@@ -11,7 +11,9 @@ ENV NODE_ENV=production HOST=0.0.0.0 PORT=3000 DATA_DIR=/data
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
 COPY package.json LICENSE ./
-RUN mkdir /data && chown node:node /data
+# Only the build stage needs npm and its bundled dependencies.
+RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx \
+    && mkdir /data && chown node:node /data
 USER node
 EXPOSE 3000
 VOLUME ["/data"]
