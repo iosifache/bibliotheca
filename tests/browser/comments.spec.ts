@@ -22,6 +22,8 @@ test("guest feedback and owner replies survive replacement at the original link"
   const item = await publish(owner);
   const url = await share(owner, true);
   await post(guest, url);
+  await owner.getByRole("button", { name: "Refresh" }).click();
+  await expect(item.getByTitle("Unread comments")).toHaveText("1");
   await item.getByRole("button", { name: /Comments for/ }).click();
   const dialog = owner.getByRole("dialog");
   await expect(dialog.getByText("Please update this")).toBeVisible();
@@ -29,6 +31,7 @@ test("guest feedback and owner replies survive replacement at the original link"
   await dialog.getByRole("button", { name: "Post as owner" }).click();
   await expect(dialog.getByText("Updated the report")).toBeVisible();
   await dialog.getByRole("button", { name: "Close" }).click();
+  await expect(item.getByTitle("Unread comments")).toHaveCount(0);
   await item.getByRole("button", { name: /Replace/ }).click();
   await dialog.getByLabel("New file").setInputFiles({
     name: "revision.md",

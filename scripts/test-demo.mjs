@@ -8,6 +8,7 @@ try {
     const page = await browser.newPage({
       viewport: { width, height: 900 },
       offline: true,
+      colorScheme: width === 390 ? "dark" : "light",
       hasTouch: width === 390,
     });
     const errors = [];
@@ -51,7 +52,7 @@ try {
     else await hello.click();
     await expect(frame.getByText("Agree on handshake keys")).toBeVisible();
     await page.getByLabel("Search artifacts").clear();
-    await page.getByLabel("Folder").selectOption("Reports");
+    await page.getByRole("button", { name: "Reports" }).click();
     await page.getByRole("button", { name: /Two catches/ }).click();
     await expect(frame.getByText("What to watch next")).toBeVisible();
     await expect

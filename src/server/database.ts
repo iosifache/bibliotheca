@@ -178,6 +178,22 @@ const migrations = [
   CREATE TABLE owner (id INTEGER PRIMARY KEY CHECK(id=1), password_hash TEXT NOT NULL);
   CREATE TABLE access_tokens (id TEXT PRIMARY KEY, name TEXT NOT NULL, digest TEXT NOT NULL UNIQUE, created_at TEXT NOT NULL);
   `,
+  `
+  CREATE TABLE folder_tree (
+    id TEXT PRIMARY KEY, name TEXT NOT NULL COLLATE NOCASE,
+    parent_id TEXT REFERENCES folder_tree(id) ON DELETE RESTRICT,
+    created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+  );
+  INSERT INTO folder_tree(id,name,created_at,updated_at)
+    SELECT id,name,created_at,updated_at FROM folders;
+  DROP TABLE folders;
+  ALTER TABLE folder_tree RENAME TO folders;
+  CREATE UNIQUE INDEX folder_siblings ON folders(COALESCE(parent_id,''),name);
+  ALTER TABLE shares ADD COLUMN expires_at TEXT;
+  ALTER TABLE comments ADD COLUMN seen INTEGER NOT NULL DEFAULT 0;
+  UPDATE comments SET seen=1;
+  ALTER TABLE access_tokens ADD COLUMN feedback INTEGER NOT NULL DEFAULT 0;
+  `,
 ];
 
 function databasePath(dataDirectory: string): string {
@@ -211,10 +227,35 @@ export function openDatabase(dataDirectory: string): SqliteDatabase {
     );
   }
   for (let index = version; index < migrations.length; index += 1) {
+    // Rebuilding folders must not trigger ON DELETE SET NULL on artifacts.
+    if (index === 6) database.exec("PRAGMA foreign_keys = OFF");
     database.transaction(() => {
       database.exec(migrations[index]);
+      if (index === 6) {
+        for (const { id, name } of database
+          .prepare("SELECT id,name FROM folders")
+          .all()) {
+          if (!String(name).includes("/") && name !== "." && name !== "..")
+            continue;
+          const base = String(name)
+            .replaceAll("/", "∕")
+            .replace(/^\.{1,2}$/, "Folder");
+          let next = base;
+          let suffix = 1;
+          while (
+            database.prepare("SELECT 1 FROM folders WHERE name=?").get(next)
+          )
+            next = base.slice(0, 88) + "-" + suffix++;
+          database
+            .prepare("UPDATE folders SET name=? WHERE id=?")
+            .run(next, id);
+        }
+        if (database.prepare("PRAGMA foreign_key_check").get())
+          throw Error("Invalid folder migration");
+      }
       database.exec(`PRAGMA user_version = ${index + 1}`);
     })();
+    database.exec("PRAGMA foreign_keys = ON");
   }
   return database;
 }

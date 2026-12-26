@@ -68,11 +68,11 @@ function responseJson(result: Awaited<ReturnType<Client["callTool"]>>) {
   return JSON.parse(block.text) as Record<string, unknown>;
 }
 
-async function connectClient() {
+async function connectClient(token = "valid-mcp-token") {
   const client = new Client({ name: "bibliotheca-test", version: "1.0.0" });
   await client.connect(
     new StreamableHTTPClientTransport(new URL("/mcp", serverOrigin), {
-      requestInit: { headers: { Authorization: "Bearer valid-mcp-token" } },
+      requestInit: { headers: { Authorization: "Bearer " + token } },
     }),
   );
   return client;
@@ -83,10 +83,14 @@ describe("MCP Streamable HTTP", () => {
     try {
       const tools = await client.listTools();
       expect(tools.tools.map((tool) => tool.name).sort()).toEqual([
+        "create_folder",
         "get",
         "get_metadata",
         "get_upload_status",
         "list",
+        "list_folders",
+        "move",
+        "move_folder",
         "prepare_replace",
         "prepare_upload",
         "publish",
@@ -482,4 +486,49 @@ describe("MCP Streamable HTTP", () => {
     });
     expect(browserSessionOnly.status).toBe(401);
   });
+});
+it("navigates and moves by path, and exposes only guest feedback with explicit consent", async () => {
+  const client = await connectClient();
+  const secret = application.sessions.addToken("Reviewer", undefined, true);
+  const reviewer = await connectClient(secret.bearerToken);
+  try {
+    async function call(name: string, args: Record<string, unknown>) {
+      const response = await client.callTool({ name, arguments: args });
+      expect(response.isError).not.toBe(true);
+      return responseJson(response);
+    }
+    await call("create_folder", { path: "/Research" });
+    await call("create_folder", { path: "/Research/ML" });
+    const { id } = await call("publish", {
+      folder: "/Research/ML",
+      title: "Note",
+      filename: "note.md",
+      slug: "note",
+      contentBase64: Buffer.from("Report").toString("base64"),
+    });
+    expect(
+      (await call("list_folders", { path: "/Research" })).folders,
+    ).toMatchObject([{ path: "/Research/ML" }]);
+    expect(
+      (await call("list", { folder: "/Research/ML" })).artifacts,
+    ).toMatchObject([{ id }]);
+    await call("move_folder", { path: "/Research/ML", parent: "/" });
+    await call("move", { id, folder: "/" });
+    expect((await call("list_folders", { path: "/" })).artifacts).toMatchObject(
+      [{ id }],
+    );
+    application.comments.add(String(id), "owner", "Owner", "Internal");
+    application.comments.add(String(id), "guest", "Alex", "Please revise");
+    const input = { name: "read_feedback", arguments: { id } };
+    expect((await client.callTool(input)).isError).toBe(true);
+    expect(responseJson(await reviewer.callTool(input)).comments).toMatchObject(
+      [{ body: "Please revise" }],
+    );
+    expect(application.artifacts.getArtifact(String(id))?.unread).toBe(1);
+    application.sessions.revokeToken(secret.id);
+    await expect(reviewer.callTool(input)).rejects.toThrow();
+  } finally {
+    await client.close();
+    await reviewer.close();
+  }
 });

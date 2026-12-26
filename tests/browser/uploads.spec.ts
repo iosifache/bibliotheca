@@ -54,3 +54,56 @@ test("an upload above the configured limit never appears in the catalog", async 
   await owner.getByRole("button", { name: "Cancel" }).click();
   await expect(owner.getByText("No artifacts found")).toBeVisible();
 });
+test("drop multiple files and retry only failed slugs", async ({ owner }) => {
+  await owner.locator("main").evaluate((el) => {
+    const dataTransfer = new DataTransfer();
+    for (const title of ["First", "Second"])
+      dataTransfer.items.add(
+        new File(["# " + title], "same.md", { type: "text/markdown" }),
+      );
+    el.dispatchEvent(new DragEvent("drop", { bubbles: true, dataTransfer }));
+  });
+  const dialog = owner.getByRole("dialog");
+  await expect(dialog.getByLabel("Title")).toHaveCount(2);
+  await dialog.getByText("Publish privately").click();
+  await expect(dialog).toContainText("already exists");
+  await expect(dialog.getByLabel("Title")).toHaveCount(1);
+  await dialog.getByLabel("Title").fill("Retry");
+  await dialog.getByLabel("Slug").fill("retry");
+  await dialog.getByText("Publish privately").click();
+  await expect(row(owner, "Retry")).toBeVisible();
+  await expect(row(owner, "same")).toBeVisible();
+  await expect(owner.getByRole("progressbar")).toHaveAttribute("value", "15");
+});
+test("multiple file chooser publishes both files in dark mode on a phone", async ({
+  owner,
+}) => {
+  await owner.setViewportSize({ width: 390, height: 844 });
+  await owner.emulateMedia({ colorScheme: "dark" });
+  await owner.getByText("Publish", { exact: true }).click();
+  await owner.getByLabel("File", { exact: true }).setInputFiles(
+    ["alpha", "beta"].map((name) => ({
+      name: name + ".md",
+      mimeType: "text/markdown",
+      buffer: Buffer.from("# " + name),
+    })),
+  );
+  await owner.getByText("Publish privately").click();
+  for (const title of ["alpha", "beta"])
+    await expect(row(owner, title)).toBeVisible();
+  expect(
+    await owner.evaluate(
+      () => getComputedStyle(document.documentElement).colorScheme,
+    ),
+  ).toBe("dark");
+  expect(
+    await owner.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(390);
+  const button = row(owner, "alpha").getByRole("button", {
+    name: /Version history/,
+  });
+  await button.scrollIntoViewIfNeeded();
+  await expect(button).toBeInViewport();
+  await button.click();
+  await expect(owner.getByText("v1 · Current")).toBeVisible();
+});

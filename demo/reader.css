@@ -194,3 +194,33 @@
     font-size: 12px;
   }
 }
+@media (prefers-color-scheme: dark) {
+  .reader,
+  .reader aside,
+  .viewer section {
+    background: #191a1e;
+    color: #eee;
+  }
+  .reader header span,
+  .reader nav button:hover {
+    background: #303136;
+  }
+  .reader nav button[aria-pressed="true"] {
+    background: #ddd;
+    color: #171717;
+  }
+  .reader aside p {
+    color: #ccc;
+  }
+  .reader header img {
+    filter: invert(1);
+  }
+}
+@media (max-width: 500px) {
+  .filters {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .filters button {
+    padding: 0 0.45rem;
+  }
+}

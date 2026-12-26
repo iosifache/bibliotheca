@@ -1,3 +1,6 @@
+import { Revisions } from "@/components/Revisions";
+import { UploadFields } from "@/components/UploadFields";
+import { fileDefaults, type Draft } from "@/lib/uploads";
 import { LoginForm } from "@/components/LoginForm";
 import {
   useCallback,
@@ -18,6 +21,7 @@ import {
   FilePlus2,
   Folder,
   FolderCog,
+  History,
   Link2,
   LogOut,
   MessageSquare,
@@ -49,6 +53,8 @@ import {
 } from "@/components/ui/dialog";
 
 interface Artifact {
+  unread: number;
+  expiresAt: string | null;
   id: string;
   title: string;
   slug: string;
@@ -64,6 +70,8 @@ interface Artifact {
   commentsEnabled: boolean;
 }
 interface FolderRecord {
+  path: string;
+  parentId: string | null;
   id: string;
   name: string;
   artifactCount: number;
@@ -85,6 +93,7 @@ interface CommentRecord {
   createdAt: string;
 }
 interface ShareDetails {
+  expiresAt: string | null;
   url: string;
   commentsEnabled: boolean;
   createdAt: string;
@@ -173,8 +182,9 @@ async function parseResponse<T>(response: Response): Promise<T> {
 
 function sizeLabel(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KiB`;
+  if (bytes >= 1024 ** 3) return `${(bytes / 1024 ** 3).toFixed(1)} GiB`;
+  return `${(bytes / 1024 / 1024).toFixed(1)} MiB`;
 }
 
 function FormDialog({
@@ -192,7 +202,7 @@ function FormDialog({
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
+      <DialogContent className="max-h-[90dvh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           {description && <DialogDescription>{description}</DialogDescription>}
@@ -204,91 +214,95 @@ function FormDialog({
 }
 
 function UploadDialog({
+  initial,
+  folderId,
   open,
   onOpenChange,
   folders,
   api,
   onDone,
 }: {
+  initial: Draft[];
   open: boolean;
   onOpenChange: (value: boolean) => void;
+  folderId: string;
   folders: FolderRecord[];
   api: (path: string, options?: RequestInit) => Promise<unknown>;
   onDone: () => Promise<void>;
 }) {
+  const [items, setItems] = useState(initial);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const target = String(new FormData(event.currentTarget).get("folderId"));
     setBusy(true);
-    setError("");
-    const formElement = event.currentTarget;
-    const formData = new FormData(formElement);
-    try {
-      await api("/api/artifacts", { method: "POST", body: formData });
-      formElement.reset();
-      onOpenChange(false);
-      await onDone();
-    } catch (requestError) {
-      setError(
-        requestError instanceof Error ? requestError.message : "Upload failed",
-      );
-    } finally {
-      setBusy(false);
+    const failures: Draft[] = [];
+    const errors: string[] = [];
+    for (const item of items) {
+      const body = new FormData();
+      body.set("folderId", target);
+      body.set("title", item.title);
+      body.set("slug", item.slug);
+      body.set("file", item.file);
+      try {
+        await api("/api/artifacts", { method: "POST", body });
+      } catch (e) {
+        failures.push(item);
+        errors.push(item.file.name + " — " + (e as Error).message);
+      }
     }
+    setBusy(false);
+    setItems(failures);
+    setError(errors.join(" · "));
+    if (!failures.length) onOpenChange(false);
+    await onDone();
   }
   return (
     <FormDialog
       open={open}
-      onOpenChange={onOpenChange}
+      onOpenChange={(v) => {
+        if (!busy) onOpenChange(v);
+      }}
       title="Publish artifact"
-      description="One self-contained HTML, Markdown, PNG, JPEG, or PDF file."
+      description="Drop files here or choose HTML, Markdown, PNG, JPEG or PDF files."
     >
-      <form onSubmit={submit} className="grid gap-4">
-        <label className="field-label">
-          Title
-          <Input name="title" maxLength={200} required />
-        </label>
-        <label className="field-label">
-          Slug
-          <Input
-            name="slug"
-            pattern="[a-z0-9]+(-[a-z0-9]+)*"
-            maxLength={100}
-            placeholder="quarterly-report"
-            required
-          />
-        </label>
-        <label className="field-label">
-          Folder
-          <Select name="folderId" defaultValue="">
-            <option value="">Unfiled</option>
-            {folders.map((folder) => (
-              <option key={folder.id} value={folder.id}>
-                {folder.name}
-              </option>
-            ))}
-          </Select>
-        </label>
-        <label className="field-label">
-          File
-          <Input
-            name="file"
-            type="file"
-            accept=".html,.htm,.md,.markdown,.png,.jpg,.jpeg,.pdf"
-            required
-          />
-        </label>
+      <form
+        onDrop={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          if (!busy && e.dataTransfer.files.length)
+            setItems(Array.from(e.dataTransfer.files).map(fileDefaults));
+        }}
+        onDragOver={(e) => e.preventDefault()}
+        onSubmit={submit}
+        className="grid gap-4"
+      >
+        <fieldset disabled={busy} className="grid min-w-0 gap-3">
+          <UploadFields items={items} update={setItems} />
+          <label className="field-label">
+            Folder
+            <Select name="folderId" defaultValue={folderId}>
+              <option value="">Root</option>
+              {folders.map((folder) => (
+                <option key={folder.id} value={folder.id}>
+                  {folder.path}
+                </option>
+              ))}
+            </Select>
+          </label>
+        </fieldset>
         {error && <p className="text-sm text-destructive">{error}</p>}
         <DialogFooter>
           <Button
             type="button"
             variant="outline"
+            disabled={busy}
             onClick={() => onOpenChange(false)}
           >
             Cancel
           </Button>
-          <Button disabled={busy}>
+          <Button disabled={busy || !items.length}>
             <Upload className="h-4 w-4" />
             {busy ? "Publishing…" : "Publish privately"}
           </Button>
@@ -495,6 +509,19 @@ function ShareDialog({
   refreshDetails: () => Promise<void>;
   confirm: (value: Confirmation) => void;
 }) {
+  const [expiry, setExpiry] = useState("");
+  useEffect(() => {
+    const d = details?.share?.expiresAt
+      ? new Date(details.share.expiresAt)
+      : null;
+    setExpiry(
+      d
+        ? new Date(d.getTime() - d.getTimezoneOffset() * 60000)
+            .toISOString()
+            .slice(0, 19)
+        : "",
+    );
+  }, [details]);
   const [commentsEnabled, setCommentsEnabled] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -511,7 +538,10 @@ function ShareDialog({
       await api(`/api/artifacts/${artifact!.id}/share`, {
         method: details?.share ? "PATCH" : "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ commentsEnabled }),
+        body: JSON.stringify({
+          commentsEnabled,
+          expiresAt: expiry ? new Date(expiry).toISOString() : null,
+        }),
       });
       await refreshDetails();
     } catch (requestError) {
@@ -543,6 +573,15 @@ function ShareDialog({
       description="The full link contains a random revocable token. The bare slug does not grant access."
     >
       <div className="grid gap-4">
+        <label className="field-label">
+          Expires at (local time, optional)
+          <Input
+            type="datetime-local"
+            step="1"
+            value={expiry}
+            onChange={(e) => setExpiry(e.target.value)}
+          />
+        </label>
         {details?.share ? (
           <>
             <label className="field-label">
@@ -602,7 +641,7 @@ function ShareDialog({
               Revoke
             </Button>
           )}
-          <Button onClick={save} disabled={busy}>
+          <Button onClick={save} disabled={busy || !details}>
             {details?.share ? "Save settings" : "Create share link"}
           </Button>
         </DialogFooter>
@@ -724,6 +763,7 @@ function CommentsDialog({
 }
 
 function FoldersDialog({
+  folderId,
   open,
   onOpenChange,
   folders,
@@ -733,19 +773,33 @@ function FoldersDialog({
 }: {
   open: boolean;
   onOpenChange: (value: boolean) => void;
+  folderId: string;
   folders: FolderRecord[];
   api: (path: string, options?: RequestInit) => Promise<unknown>;
   refresh: () => Promise<void>;
   confirm: (value: Confirmation) => void;
 }) {
   const [name, setName] = useState("");
+  const [error, setError] = useState("");
+  function report(e: Error) {
+    setError(e.message);
+  }
+  async function move(id: string, parentId: string) {
+    await api("/api/folders/" + id, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ parentId: parentId || null }),
+    });
+    await refresh();
+  }
   async function create(event: FormEvent) {
     event.preventDefault();
     await api("/api/folders", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name }),
+      body: JSON.stringify({ name, parentId: folderId || null }),
     });
+    setError("");
     setName("");
     await refresh();
   }
@@ -764,9 +818,13 @@ function FoldersDialog({
       open={open}
       onOpenChange={onOpenChange}
       title="Folders"
-      description="Folders are flat. Deleting one leaves its artifacts unfiled."
+      description="Create a folder here or move one to another directory. Deleting a folder returns its artifacts to the root."
     >
-      <form onSubmit={create} className="flex gap-2">
+      {error && <p role="alert">{error}</p>}
+      <form
+        onSubmit={(e) => void create(e).catch(report)}
+        className="flex gap-2"
+      >
         <Input
           value={name}
           onChange={(event) => setName(event.target.value)}
@@ -777,49 +835,75 @@ function FoldersDialog({
         <Button>Create</Button>
       </form>
       <div className="grid gap-2">
-        {folders.map((folder) => (
-          <div
-            key={folder.id}
-            className="flex items-center gap-3 rounded-lg border p-3"
-          >
-            <Folder className="h-4 w-4 text-muted-foreground" />
-            <div className="min-w-0 flex-1">
-              <div className="truncate text-sm font-medium">{folder.name}</div>
-              <div className="text-xs text-muted-foreground">
-                {folder.artifactCount} artifact
-                {folder.artifactCount === 1 ? "" : "s"}
+        {folders
+          .filter((f) => (f.parentId ?? "") === folderId)
+          .map((folder) => (
+            <div
+              key={folder.id}
+              className="flex flex-wrap items-center gap-3 rounded-lg border p-3"
+            >
+              <Folder className="h-4 w-4 text-muted-foreground" />
+              <div className="min-w-0 flex-1">
+                <div className="truncate text-sm font-medium">
+                  {folder.name}
+                </div>
+                <div className="text-xs text-muted-foreground">
+                  {folder.artifactCount} artifact
+                  {folder.artifactCount === 1 ? "" : "s"}
+                </div>
               </div>
+              <Select
+                className="max-w-36"
+                aria-label={"Move folder " + folder.name}
+                value={folder.parentId ?? ""}
+                onChange={(e) =>
+                  void move(folder.id, e.target.value).catch(report)
+                }
+              >
+                <option value="">Root</option>
+                {folders
+                  .filter(
+                    (f) =>
+                      f.id !== folder.id &&
+                      !f.path.startsWith(folder.path + "/"),
+                  )
+                  .map((f) => (
+                    <option key={f.id} value={f.id}>
+                      {f.path}
+                    </option>
+                  ))}
+              </Select>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => void rename(folder).catch(report)}
+              >
+                Rename
+              </Button>
+              <Button
+                size="icon"
+                variant="ghost"
+                aria-label={`Delete folder ${folder.name}`}
+                onClick={() =>
+                  confirm({
+                    title: `Delete ${folder.name}?`,
+                    description:
+                      "Artifacts in this folder will move to the root. Move any subfolders first.",
+                    actionLabel: "Delete folder",
+                    destructive: true,
+                    run: async () => {
+                      await api(`/api/folders/${folder.id}`, {
+                        method: "DELETE",
+                      });
+                      await refresh();
+                    },
+                  })
+                }
+              >
+                <Trash2 className="h-4 w-4" />
+              </Button>
             </div>
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => void rename(folder)}
-            >
-              Rename
-            </Button>
-            <Button
-              size="icon"
-              variant="ghost"
-              aria-label={`Delete folder ${folder.name}`}
-              onClick={() =>
-                confirm({
-                  title: `Delete ${folder.name}?`,
-                  description: "Artifacts in this folder will become unfiled.",
-                  actionLabel: "Delete folder",
-                  destructive: true,
-                  run: async () => {
-                    await api(`/api/folders/${folder.id}`, {
-                      method: "DELETE",
-                    });
-                    await refresh();
-                  },
-                })
-              }
-            >
-              <Trash2 className="h-4 w-4" />
-            </Button>
-          </div>
-        ))}
+          ))}
       </div>
     </FormDialog>
   );
@@ -838,7 +922,9 @@ function McpSetupDialog({
     null,
   );
   const [error, setError] = useState("");
-  const [tokens, setTokens] = useState<{ id: string; name: string }[]>([]);
+  const [tokens, setTokens] = useState<
+    { id: string; name: string; feedback: number }[]
+  >([]);
   const [busy, setBusy] = useState(false);
   const refresh = useCallback(async () => {
     const result = (await api("/api/mcp-configuration")) as {
@@ -863,7 +949,13 @@ function McpSetupDialog({
       const result = await api("/api/" + action, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(Object.fromEntries(new FormData(form))),
+        body: JSON.stringify({
+          ...Object.fromEntries(new FormData(form)),
+          feedback:
+            action === "tokens"
+              ? new FormData(form).has("feedback")
+              : undefined,
+        }),
       });
       if (action === "password") {
         window.location.reload();
@@ -977,7 +1069,10 @@ function McpSetupDialog({
                 key={t.id}
                 className="flex items-center justify-between gap-2"
               >
-                <span className="truncate">{t.name}</span>
+                <span className="truncate">
+                  {t.name}
+                  {t.feedback ? " · Guest feedback" : ""}
+                </span>
                 <Button
                   variant="outline"
                   size="sm"
@@ -988,7 +1083,7 @@ function McpSetupDialog({
               </div>
             ))}
             <form
-              className="flex gap-2"
+              className="grid gap-2"
               onSubmit={(e) => void submit(e, "tokens")}
             >
               <Input
@@ -999,6 +1094,10 @@ function McpSetupDialog({
                 placeholder="Token name"
                 aria-label="Token name"
               />
+              <label>
+                <input name="feedback" type="checkbox" /> Allow reading guest
+                feedback
+              </label>
               <Button disabled={busy}>Create token</Button>
             </form>
           </div>
@@ -1082,7 +1181,7 @@ function ConfirmDialog({
       open={Boolean(confirmation)}
       onOpenChange={(value) => !value && onClose()}
     >
-      <DialogContent>
+      <DialogContent className="max-h-[90dvh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{confirmation?.title}</DialogTitle>
           <DialogDescription>{confirmation?.description}</DialogDescription>
@@ -1105,6 +1204,9 @@ function ConfirmDialog({
   );
 }
 
+function locationFolder() {
+  return new URLSearchParams(location.search).get("folder") ?? "";
+}
 export default function App() {
   const [auth, setAuth] = useState<"loading" | "guest" | "authenticated">(
     "loading",
@@ -1113,7 +1215,47 @@ export default function App() {
   const [artifacts, setArtifacts] = useState<Artifact[]>([]);
   const [folders, setFolders] = useState<FolderRecord[]>([]);
   const [search, setSearch] = useState("");
-  const [folderFilter, setFolderFilter] = useState("");
+  const [folderFilter, setFolderFilter] = useState(locationFolder);
+  const shared = folderFilter === "shared";
+  const folderId = shared ? "" : folderFilter;
+  const [storage, setStorage] = useState({ used: 0, limit: 1 });
+  const [selected, setSelected] = useState<string[]>([]);
+  const [historyItem, setHistoryItem] = useState<Artifact | null>(null);
+  const [initial, setInitial] = useState<Draft[]>([]);
+  const [copied, setCopied] = useState("");
+  function navigate(id: string) {
+    const url = new URL(location.href);
+    if (id) url.searchParams.set("folder", id);
+    else url.searchParams.delete("folder");
+    window.history.pushState(null, "", url);
+    setFolderFilter(id);
+    setSearch("");
+  }
+  useEffect(() => {
+    const pop = () => {
+      setFolderFilter(locationFolder());
+      setSearch("");
+    };
+    window.addEventListener("popstate", pop);
+    return () => window.removeEventListener("popstate", pop);
+  }, []);
+  useEffect(() => {
+    setSelected([]);
+  }, [folderFilter, search]);
+  const children = folders.filter(
+    (f) =>
+      !shared &&
+      (search.trim()
+        ? f.path.toLowerCase().includes(search.trim().toLowerCase())
+        : (f.parentId ?? "") === folderId),
+  );
+  const currentFolder = folders.find((f) => f.id === folderId);
+  const crumbs = folders
+    .filter(
+      (f) => f.id === folderId || currentFolder?.path.startsWith(f.path + "/"),
+    )
+    .sort((a, b) => a.path.length - b.path.length);
+
   const [sortKey, setSortKey] = useState<SortKey>("updated");
   const [sortDirection, setSortDirection] =
     useState<SortDirection>("descending");
@@ -1175,39 +1317,87 @@ export default function App() {
     try {
       const query = new URLSearchParams();
       if (search.trim()) query.set("search", search.trim());
-      if (folderFilter) query.set("folder", folderFilter);
+      if (!search.trim() && folderFilter !== "shared")
+        query.set("folder", folderFilter || "unfiled");
       const [artifactData, folderData] = await Promise.all([
-        api(`/api/artifacts?${query}`) as Promise<{ artifacts: Artifact[] }>,
+        api(`/api/artifacts?${query}`) as Promise<{
+          artifacts: Artifact[];
+          storage: typeof storage;
+        }>,
         api("/api/folders") as Promise<{ folders: FolderRecord[] }>,
       ]);
       if (current !== generation.current) return;
+      setStorage(artifactData.storage);
       setArtifacts(artifactData.artifacts);
+      setSelected((prev) =>
+        prev.filter((id) => artifactData.artifacts.some((a) => a.id === id)),
+      );
       setFolders(folderData.folders);
+      if (
+        folderFilter &&
+        folderFilter !== "shared" &&
+        !folderData.folders.some((f) => f.id === folderFilter)
+      ) {
+        const url = new URL(location.href);
+        url.searchParams.delete("folder");
+        window.history.replaceState(null, "", url);
+        setFolderFilter("");
+        setNotice("Folder no longer exists. Returned to the library.");
+      }
     } catch (error) {
       if (current === generation.current)
         setNotice(error instanceof Error ? error.message : "Refresh failed");
     } finally {
       if (current === generation.current) setLoading(false);
     }
-  }, [api, auth]);
+  }, [api, auth, setNotice]);
   useEffect(() => {
     void refresh();
   }, [refresh, folderFilter, search]);
 
+  useEffect(() => {
+    if (auth !== "authenticated") return;
+    const check = () => {
+      if (!document.hidden) void refresh();
+    };
+    window.addEventListener("focus", check);
+    const interval = setInterval(check, 60000);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener("focus", check);
+    };
+  }, [auth, refresh]);
+  const detailGeneration = useRef(0);
   const refreshDetails = useCallback(async () => {
     if (!detailArtifact) return;
+    const request = ++detailGeneration.current;
     const data = (await api(
       `/api/artifacts/${detailArtifact.id}`,
     )) as ArtifactDetails;
+    if (request !== detailGeneration.current) return;
+    if (detailMode === "comments" && data.artifact.unread) {
+      const ids = data.comments
+        .filter((c) => c.authorType === "guest")
+        .map((c) => c.id);
+      for (let i = 0; i < ids.length; i += 500)
+        await api("/api/artifacts/" + data.artifact.id + "/read", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ids: ids.slice(i, i + 500) }),
+        });
+      data.artifact.unread = 0;
+    }
+    if (request !== detailGeneration.current) return;
     setDetails(data);
     setArtifacts((current) =>
       current.map((item) =>
         item.id === data.artifact.id ? data.artifact : item,
       ),
     );
-  }, [api, detailArtifact]);
+  }, [api, detailArtifact, detailMode]);
   useEffect(() => {
-    if (detailArtifact && detailMode) void refreshDetails();
+    if (detailArtifact && detailMode)
+      void refreshDetails().catch((e) => setNotice(e.message));
   }, [detailArtifact, detailMode, refreshDetails]);
 
   const openPreview = useCallback(
@@ -1228,23 +1418,12 @@ export default function App() {
         setNotice(error instanceof Error ? error.message : "Preview failed");
       }
     },
-    [api],
+    [api, setPreviewArtifact, setPreviewUrl, setNotice],
   );
 
   useEffect(() => {
     const artifactId = new URLSearchParams(window.location.search).get("view");
-    if (
-      !artifactId ||
-      !artifacts.length ||
-      previewUrl ||
-      auth !== "authenticated"
-    )
-      return;
-    const artifact = artifacts.find((item) => item.id === artifactId);
-    if (artifact) {
-      void openPreview(artifact);
-      return;
-    }
+    if (!artifactId || previewUrl || auth !== "authenticated") return;
     void api(`/api/artifacts/${artifactId}`)
       .then((value) => openPreview((value as ArtifactDetails).artifact))
       .catch((error) =>
@@ -1252,7 +1431,7 @@ export default function App() {
           error instanceof Error ? error.message : "Artifact not found",
         ),
       );
-  }, [api, artifacts, auth, openPreview, previewUrl]);
+  }, [api, auth, openPreview, previewUrl]);
   async function moveArtifact(artifact: Artifact, folderId: string) {
     await api(`/api/artifacts/${artifact.id}`, {
       method: "PATCH",
@@ -1267,6 +1446,7 @@ export default function App() {
     setDetailMode(mode);
   }
   function closeDetails() {
+    detailGeneration.current++;
     setDetailMode(null);
     setDetailArtifact(null);
     setDetails(null);
@@ -1284,33 +1464,72 @@ export default function App() {
   }
 
   const sortedArtifacts = useMemo(() => {
+    const paths = new Map(folders.map((f) => [f.id, f.path]));
     const direction = sortDirection === "ascending" ? 1 : -1;
-    return [...artifacts].sort((left, right) => {
-      let comparison = 0;
-      if (sortKey === "title")
-        comparison = left.title.localeCompare(right.title, undefined, {
-          sensitivity: "base",
-        });
-      if (sortKey === "size") comparison = left.sizeBytes - right.sizeBytes;
-      if (sortKey === "visibility")
-        comparison = (left.shared ? "Shared" : "Private").localeCompare(
-          right.shared ? "Shared" : "Private",
+    return artifacts
+      .filter((a) => !shared || a.shared)
+      .sort((left, right) => {
+        let comparison = 0;
+        if (sortKey === "title")
+          comparison = left.title.localeCompare(right.title, undefined, {
+            sensitivity: "base",
+          });
+        if (sortKey === "size") comparison = left.sizeBytes - right.sizeBytes;
+        if (sortKey === "visibility")
+          comparison = (left.shared ? "Shared" : "Private").localeCompare(
+            right.shared ? "Shared" : "Private",
+          );
+        if (sortKey === "folder")
+          comparison = (paths.get(left.folderId ?? "") ?? "/").localeCompare(
+            paths.get(right.folderId ?? "") ?? "/",
+            undefined,
+            { sensitivity: "base" },
+          );
+        if (sortKey === "updated")
+          comparison = left.updatedAt.localeCompare(right.updatedAt);
+        if (comparison === 0)
+          comparison = left.title.localeCompare(right.title, undefined, {
+            sensitivity: "base",
+          });
+        return comparison * direction;
+      });
+  }, [artifacts, folders, sortDirection, sortKey, shared]);
+  const checked = sortedArtifacts.filter((a) => selected.includes(a.id));
+  async function bulk(target?: string) {
+    const errors: string[] = [];
+    for (const item of checked) {
+      try {
+        await api(
+          "/api/artifacts/" + item.id,
+          target === undefined
+            ? { method: "DELETE" }
+            : {
+                method: "PATCH",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ folderId: target || null }),
+              },
         );
-      if (sortKey === "folder")
-        comparison = (left.folderName ?? "Unfiled").localeCompare(
-          right.folderName ?? "Unfiled",
-          undefined,
-          { sensitivity: "base" },
-        );
-      if (sortKey === "updated")
-        comparison = left.updatedAt.localeCompare(right.updatedAt);
-      if (comparison === 0)
-        comparison = left.title.localeCompare(right.title, undefined, {
-          sensitivity: "base",
-        });
-      return comparison * direction;
-    });
-  }, [artifacts, sortDirection, sortKey]);
+      } catch (e) {
+        errors.push(item.title + " — " + (e as Error).message);
+      }
+    }
+    setSelected([]);
+    await refresh();
+    if (errors.length) setNotice(errors.join(" · "));
+  }
+  useEffect(() => {
+    const expiry = artifacts.reduce(
+      (time, a) =>
+        a.expiresAt ? Math.min(time, Date.parse(a.expiresAt)) : time,
+      Infinity,
+    );
+    if (!Number.isFinite(expiry)) return;
+    const timer = setTimeout(
+      () => void refresh(),
+      Math.min(2147483647, Math.max(1000, expiry - Date.now() + 100)),
+    );
+    return () => clearTimeout(timer);
+  }, [artifacts, refresh]);
 
   if (auth === "loading")
     return (
@@ -1342,9 +1561,19 @@ export default function App() {
     );
 
   return (
-    <main className="min-h-screen">
+    <main
+      className="min-h-screen"
+      onDragOver={(e) => e.preventDefault()}
+      onDrop={(e) => {
+        e.preventDefault();
+        if (!uploadOpen && e.dataTransfer.files.length) {
+          setInitial(Array.from(e.dataTransfer.files).map(fileDefaults));
+          setUploadOpen(true);
+        }
+      }}
+    >
       <header className="border-b bg-white/75 backdrop-blur">
-        <div className="mx-auto flex max-w-[1500px] items-center gap-4 px-5 py-4">
+        <div className="mx-auto flex max-w-[1500px] flex-wrap items-center gap-1 sm:gap-4 px-4 py-4">
           <img src="/bibliotheca.svg" alt="" className="size-10 shrink-0" />
           <div className="flex-1">
             <h1 className="text-lg font-semibold tracking-tight">
@@ -1399,38 +1628,125 @@ export default function App() {
               />
             </div>
           </div>
-          <label className="grid min-w-56 gap-1 text-sm font-medium">
-            Folder
-            <Select
-              value={folderFilter}
-              onChange={(event) => setFolderFilter(event.target.value)}
+          <div className="text-xs text-muted-foreground">
+            Storage · {sizeLabel(storage.used)} / {sizeLabel(storage.limit)}
+            <progress
+              className="mt-1 block w-full accent-foreground"
+              aria-label="Storage used"
+              value={storage.used}
+              max={storage.limit}
+            />
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              variant="outline"
+              aria-pressed={shared}
+              onClick={() => navigate(shared ? "" : "shared")}
             >
-              <option value="">All folders</option>
-              <option value="unfiled">Unfiled</option>
-              {folders.map((folder) => (
-                <option key={folder.id} value={folder.id}>
-                  {folder.name}
-                </option>
-              ))}
-            </Select>
-          </label>
-          <div className="flex gap-2">
+              All shared
+            </Button>
             <Button variant="outline" onClick={() => setFoldersOpen(true)}>
               <FolderCog className="h-4 w-4" />
               Folders
             </Button>
-            <Button onClick={() => setUploadOpen(true)}>
+            <Button
+              onClick={() => {
+                setInitial([]);
+                setUploadOpen(true);
+              }}
+            >
               <FilePlus2 className="h-4 w-4" />
               Publish
             </Button>
           </div>
         </section>
-        <Card className="overflow-hidden bg-white/90">
+        <nav
+          aria-label="Breadcrumb"
+          className="flex flex-wrap gap-2 text-sm font-medium"
+        >
+          <button onClick={() => navigate("")}>Library</button>
+          {crumbs.map((f) => (
+            <span key={f.id}>
+              /{" "}
+              <button className="break-all" onClick={() => navigate(f.id)}>
+                {f.name}
+              </button>
+            </span>
+          ))}
+          {shared && <span>/ All shared</span>}
+          {search.trim() && (
+            <span>· {shared ? "Search shared" : "Search all folders"}</span>
+          )}
+        </nav>
+        {children.length > 0 && (
+          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+            {children.map((f) => (
+              <Button
+                key={f.id}
+                variant="outline"
+                className="justify-start bg-card"
+                onClick={() => navigate(f.id)}
+              >
+                <Folder className="size-4 shrink-0" />
+                <span className="truncate">
+                  {search.trim() ? f.path : f.name}
+                </span>
+                <span className="ml-auto text-xs text-muted-foreground">
+                  {f.artifactCount}
+                </span>
+              </Button>
+            ))}
+          </div>
+        )}
+        {checked.length > 0 && (
+          <div className="flex flex-wrap items-center gap-3 text-sm">
+            {checked.length} selected
+            <Select
+              aria-label="Move selected"
+              value="-"
+              onChange={(e) => void bulk(e.target.value)}
+            >
+              <option value="-" disabled>
+                Move to…
+              </option>
+              <option value="">Root</option>
+              {folders.map((f) => (
+                <option key={f.id} value={f.id}>
+                  {f.path}
+                </option>
+              ))}
+            </Select>
+            <Button
+              variant="outline"
+              onClick={() =>
+                setConfirmation({
+                  title: "Delete selected artifacts?",
+                  description:
+                    "Permanently delete " +
+                    checked.length +
+                    " artifacts including all versions, links and comments.",
+                  destructive: true,
+                  actionLabel: "Delete permanently",
+                  run: () => bulk(),
+                })
+              }
+            >
+              Delete selected
+            </Button>
+          </div>
+        )}
+        {copied && (
+          <p role="status" className="text-sm">
+            {copied}
+          </p>
+        )}
+        <Card className="overflow-hidden bg-card">
           <CardHeader className="flex-row items-center justify-between space-y-0">
             <div>
               <CardTitle>Artifacts</CardTitle>
               <CardDescription>
-                {artifacts.length} result{artifacts.length === 1 ? "" : "s"}
+                {sortedArtifacts.length} result
+                {sortedArtifacts.length === 1 ? "" : "s"}
               </CardDescription>
             </div>
             <Button
@@ -1445,10 +1761,24 @@ export default function App() {
             </Button>
           </CardHeader>
           <CardContent className="overflow-x-auto p-0">
-            {artifacts.length ? (
+            {sortedArtifacts.length ? (
               <table className="data-table">
                 <thead>
                   <tr>
+                    <th className="pl-3">
+                      <input
+                        type="checkbox"
+                        aria-label="Select all"
+                        checked={checked.length === sortedArtifacts.length}
+                        onChange={(e) =>
+                          setSelected(
+                            e.target.checked
+                              ? sortedArtifacts.map((a) => a.id)
+                              : [],
+                          )
+                        }
+                      />
+                    </th>
                     <SortableHeader
                       label="Title"
                       sortKey="title"
@@ -1496,7 +1826,27 @@ export default function App() {
                   {sortedArtifacts.map((artifact) => (
                     <tr key={artifact.id}>
                       <td>
-                        <div className="font-medium">{artifact.title}</div>
+                        <input
+                          type="checkbox"
+                          aria-label={"Select " + artifact.title}
+                          checked={selected.includes(artifact.id)}
+                          onChange={(e) =>
+                            setSelected(
+                              e.target.checked
+                                ? [...selected, artifact.id]
+                                : selected.filter((id) => id !== artifact.id),
+                            )
+                          }
+                        />
+                      </td>
+                      <td>
+                        <button
+                          type="button"
+                          className="block text-left font-medium hover:underline"
+                          onClick={() => void openPreview(artifact)}
+                        >
+                          {artifact.title}
+                        </button>
                         <code className="text-xs text-muted-foreground">
                           {artifact.slug}
                         </code>
@@ -1513,6 +1863,14 @@ export default function App() {
                         >
                           {artifact.shared ? "Shared" : "Private"}
                         </Badge>
+                        {artifact.shared && (
+                          <div className="text-xs text-muted-foreground">
+                            {artifact.expiresAt
+                              ? "Expires " +
+                                new Date(artifact.expiresAt).toLocaleString()
+                              : "No expiry"}
+                          </div>
+                        )}
                         {artifact.commentsEnabled && (
                           <div className="mt-1 text-xs text-muted-foreground">
                             Guest comments
@@ -1521,17 +1879,20 @@ export default function App() {
                       </td>
                       <td>
                         <Select
-                          className="h-9 min-w-36"
+                          className="h-9 w-36"
                           value={artifact.folderId ?? ""}
                           onChange={(event) =>
-                            void moveArtifact(artifact, event.target.value)
+                            void moveArtifact(
+                              artifact,
+                              event.target.value,
+                            ).catch((e) => setNotice(e.message))
                           }
                           aria-label={`Folder for ${artifact.title}`}
                         >
-                          <option value="">Unfiled</option>
+                          <option value="">Root</option>
                           {folders.map((folder) => (
                             <option key={folder.id} value={folder.id}>
-                              {folder.name}
+                              {folder.path}
                             </option>
                           ))}
                         </Select>
@@ -1540,7 +1901,7 @@ export default function App() {
                         {new Date(artifact.updatedAt).toLocaleString()}
                       </td>
                       <td>
-                        <div className="flex justify-end gap-1">
+                        <div className="flex flex-wrap justify-end gap-1">
                           <Button
                             size="icon"
                             variant="ghost"
@@ -1556,6 +1917,35 @@ export default function App() {
                             aria-label={`Rename ${artifact.title}`}
                           >
                             <Pencil className="h-4 w-4" />
+                          </Button>
+                          <Button
+                            size="icon"
+                            variant="ghost"
+                            aria-label={"Version history for " + artifact.title}
+                            title="Version history"
+                            onClick={() => setHistoryItem(artifact)}
+                          >
+                            <History className="size-4" />
+                          </Button>
+                          <Button
+                            size="icon"
+                            variant="ghost"
+                            aria-label={
+                              "Copy private link for " + artifact.title
+                            }
+                            title="Copy private link"
+                            onClick={() =>
+                              void copyText(
+                                location.origin + "/?view=" + artifact.id,
+                              )
+                                .then(() => {
+                                  setCopied("Private link copied");
+                                  setTimeout(() => setCopied(""), 1800);
+                                })
+                                .catch((e) => setNotice(e.message))
+                            }
+                          >
+                            <Copy className="size-4" />
                           </Button>
                           <Button
                             size="icon"
@@ -1580,6 +1970,14 @@ export default function App() {
                             aria-label={`Comments for ${artifact.title}`}
                           >
                             <MessageSquare className="h-4 w-4" />
+                            {artifact.unread > 0 && (
+                              <span
+                                className="rounded-full bg-primary px-1 text-xs text-primary-foreground"
+                                title="Unread comments"
+                              >
+                                {artifact.unread}
+                              </span>
+                            )}
                           </Button>
                           <Button
                             size="icon"
@@ -1619,7 +2017,11 @@ export default function App() {
                 <div>
                   <p className="font-medium">No artifacts found</p>
                   <p className="text-sm text-muted-foreground">
-                    Publish a file or change the current filters.
+                    {shared
+                      ? "Active share links appear here."
+                      : search
+                        ? "Try another search."
+                        : "Drop files here or select Publish."}
                   </p>
                 </div>
               </div>
@@ -1632,13 +2034,26 @@ export default function App() {
         onOpenChange={setMcpSetupOpen}
         api={api}
       />
-      <UploadDialog
-        open={uploadOpen}
-        onOpenChange={setUploadOpen}
-        folders={folders}
-        api={api}
-        onDone={refresh}
-      />
+      {historyItem && (
+        <Revisions
+          id={historyItem.id}
+          title={historyItem.title}
+          api={api}
+          close={() => setHistoryItem(null)}
+          refresh={refresh}
+        />
+      )}
+      {uploadOpen && (
+        <UploadDialog
+          initial={initial}
+          folderId={folderId}
+          open={uploadOpen}
+          onOpenChange={setUploadOpen}
+          folders={folders}
+          api={api}
+          onDone={refresh}
+        />
+      )}
       <RenameDialog
         artifact={renameArtifact}
         onOpenChange={(value) => !value && setRenameArtifact(null)}
@@ -1683,6 +2098,8 @@ export default function App() {
         confirm={setConfirmation}
       />
       <FoldersDialog
+        key={String(foldersOpen)}
+        folderId={folderId}
         open={foldersOpen}
         onOpenChange={setFoldersOpen}
         folders={folders}

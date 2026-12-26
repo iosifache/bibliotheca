@@ -147,7 +147,9 @@ export function createContentApp(
       return;
     }
     const root =
-      process.env.NODE_ENV === "production" ? "dist/client" : "public";
+      process.env.NODE_ENV === "production"
+        ? "dist/client"
+        : "src/client/public";
     response.sendFile(request.path.slice(1), { root });
   });
 

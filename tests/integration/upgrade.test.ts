@@ -55,15 +55,24 @@ it("upgrades an existing volume, keeps shares and comments, and imports credenti
       .expect(201);
     const token = new URL(share.body.share.url).hash.slice(3);
     // Restore the schema immediately preceding the owner credential migration.
-    const version = Number(
-      app.database.prepare("PRAGMA user_version").get()!.user_version,
-    );
-    app.database.exec(
-      "DROP TABLE owner; DROP TABLE access_tokens; PRAGMA user_version=" +
-        (version - 1),
-    );
+    const folder = app.artifacts.createFolder("Existing");
+    app.artifacts.updateArtifact(artifact.id, { folderId: folder.id });
+    app.database.exec(`
+    PRAGMA foreign_keys=OFF;
+    DROP TABLE owner; DROP TABLE access_tokens;
+    ALTER TABLE shares DROP COLUMN expires_at;
+    ALTER TABLE comments DROP COLUMN seen;
+    CREATE TABLE old_folders(id TEXT PRIMARY KEY,name TEXT NOT NULL COLLATE NOCASE UNIQUE,created_at TEXT NOT NULL,updated_at TEXT NOT NULL);
+    INSERT INTO old_folders SELECT id,name,created_at,updated_at FROM folders;
+    INSERT INTO old_folders VALUES ('legacy1','A/B','',''), ('legacy2','A∕B','',''), ('legacy3','..','','');
+    DROP TABLE folders;
+    ALTER TABLE old_folders RENAME TO folders;
+    PRAGMA user_version=5;`);
     await app.close();
     app = await createApplication(config);
+    expect(app.artifacts.getArtifact(artifact.id)?.folderId).toBe(folder.id);
+    expect(app.artifacts.folderId("/A∕B-1")).toBe("legacy1");
+    expect(app.artifacts.folderId("/Folder")).toBe("legacy3");
     const guest = request.agent(app.app);
     await guest.post("/a/old/session").set(headers).send({ token }).expect(204);
     const meta = await guest.get("/a/old/meta").set(headers).expect(200);

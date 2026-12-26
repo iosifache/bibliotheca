@@ -39,6 +39,11 @@ test("an owner can annotate selected text and a guest sees the saved highlight",
     direct.frameLocator("#preview").locator("mark[data-artifact-annotation]"),
   ).toHaveText("Selectable annotation text");
   await direct.close();
+  await owner.getByRole("button", { name: "Close", exact: true }).click();
+  await item.getByRole("button", { name: /Rename/ }).click();
+  await owner.getByLabel("Title", { exact: true }).fill("Edited title");
+  await owner.getByText("Save changes").click();
+  await expect(owner.getByText("Edited title", { exact: true })).toBeVisible();
   await guest.goto(url);
   await expect(
     guest.frameLocator("#preview").locator("mark[data-artifact-annotation]"),

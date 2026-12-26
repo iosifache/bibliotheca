@@ -78,18 +78,23 @@ export class AdminSessionService {
   listTokens() {
     return this.database
       .prepare(
-        "SELECT id,name,created_at AS createdAt FROM access_tokens ORDER BY created_at",
+        "SELECT id,name,feedback,created_at AS createdAt FROM access_tokens ORDER BY created_at",
       )
       .all();
   }
 
-  addToken(name: string, token = randomToken()) {
+  canReadFeedback(digest: string) {
+    return !!this.database
+      .prepare("SELECT feedback FROM access_tokens WHERE digest=?")
+      .get(digest)?.feedback;
+  }
+  addToken(name: string, token = randomToken(), feedback = false) {
     const id = randomUUID();
     this.database
       .prepare(
-        "INSERT INTO access_tokens(id,name,digest,created_at) VALUES (?,?,?,?)",
+        "INSERT INTO access_tokens(id,name,digest,created_at,feedback) VALUES (?,?,?,?,?)",
       )
-      .run(id, name, hash(token), new Date().toISOString());
+      .run(id, name, hash(token), new Date().toISOString(), Number(feedback));
     return { id, bearerToken: token };
   }
 

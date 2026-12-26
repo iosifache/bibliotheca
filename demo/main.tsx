@@ -49,11 +49,11 @@ function Reader({ onSignOut }: { onSignOut: () => void }) {
   );
   const [revision, setRevision] = useState(item.versions.length);
   const [search, setSearch] = useState("");
-  const [folder, setFolder] = useState("");
+  const [folder, setFolder] = useState(item.folder);
   const [comments, toggle] = useState(false);
   const items = catalog.filter(
     (i) =>
-      (!folder || i.folder === folder) &&
+      (search.trim() || i.folder === folder) &&
       [i.title, i.format, i.slug]
         .join(" ")
         .toLowerCase()
@@ -83,15 +83,22 @@ function Reader({ onSignOut }: { onSignOut: () => void }) {
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
-            <Select
-              aria-label="Folder"
-              value={folder}
-              onChange={(e) => setFolder(e.target.value)}
-            >
-              <option value="">All folders</option>
-              <option>Guides</option>
-              <option>Reports</option>
-            </Select>
+            <div className="flex gap-2">
+              {Array.from(new Set(catalog.map((i) => i.folder))).map((name) => (
+                <Button
+                  variant={folder === name && !search ? "default" : "outline"}
+                  size="sm"
+                  key={name}
+                  onClick={() => {
+                    setFolder(name);
+                    setSearch("");
+                  }}
+                >
+                  <FolderOpen size={14} />
+                  {name}
+                </Button>
+              ))}
+            </div>
           </div>
           <nav>
             {items.map((i) => (
@@ -99,6 +106,7 @@ function Reader({ onSignOut }: { onSignOut: () => void }) {
                 key={i.slug}
                 aria-pressed={i === item}
                 onClick={() => {
+                  setFolder(i.folder);
                   select(i);
                   setRevision(i.versions.length);
                   toggle(false);

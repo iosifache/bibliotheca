@@ -8,6 +8,7 @@ test("CLI publish and replace update the web library and the same guest link", a
   guest,
   baseURL,
 }, info) => {
+  let bearer = token;
   const cli = async (...args: string[]) => {
     const { stdout } = await promisify(execFile)(
       process.execPath,
@@ -16,7 +17,7 @@ test("CLI publish and replace update the web library and the same guest link", a
         env: {
           ...process.env,
           BIBLIOTHECA_URL: baseURL,
-          BIBLIOTHECA_TOKEN: token,
+          BIBLIOTHECA_TOKEN: bearer,
         },
         timeout: 15000,
       },
@@ -26,10 +27,14 @@ test("CLI publish and replace update the web library and the same guest link", a
   const file = info.outputPath("field.md");
   const original = info.outputPath("original.md");
   await writeFile(file, "# Before");
+  await cli("mkdir", "/Research");
+  await cli("mkdir", "/Research/ML");
   const { artifactId } = JSON.parse(
     await cli(
       "publish",
       file,
+      "--folder",
+      "/Research/ML",
       "--title",
       "Field notes",
       "--slug",
@@ -37,6 +42,27 @@ test("CLI publish and replace update the web library and the same guest link", a
     ),
   );
   expect(artifactId).toBeTruthy();
+  expect(JSON.parse(await cli("ls", "/Research")).folders[0].path).toBe(
+    "/Research/ML",
+  );
+  await cli("move-folder", "/Research/ML", "/");
+  expect(JSON.parse(await cli("list", "--folder", "/ML")).artifacts[0].id).toBe(
+    artifactId,
+  );
+  await cli("move", artifactId, "/");
+  await expect(cli("feedback", artifactId)).rejects.toThrow();
+  await owner.getByRole("button", { name: "Access settings" }).click();
+  const settings = owner.getByRole("dialog");
+  await settings.getByLabel("Token name").fill("Reviews");
+  await settings.getByLabel("Allow reading guest feedback").check();
+  await settings.getByText("Create token").click();
+  bearer = await settings
+    .getByLabel("MCP bearer credential", { exact: true })
+    .inputValue();
+  await settings.getByRole("button", { name: "Close" }).click();
+  expect(JSON.parse(await cli("feedback", artifactId))).toEqual({
+    comments: [],
+  });
   await owner.getByRole("button", { name: "Refresh" }).click();
   await expect(row(owner).getByText("Private")).toBeVisible();
   const url = await share(owner);

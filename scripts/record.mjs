@@ -53,7 +53,7 @@ try {
       requestInit: { headers: { Authorization: "Bearer " + token } },
     }),
   );
-  async function publish(title, slug, filename, source) {
+  async function publish(title, slug, filename, source, folder) {
     const file = source ?? (await readFile("demo/examples/" + filename));
     const result = await client.callTool({
       name: "publish",
@@ -61,11 +61,16 @@ try {
         title,
         slug,
         filename,
+        folder,
         contentBase64: Buffer.from(file).toString("base64"),
       },
     });
     if (result.isError) throw Error("Publish failed for " + filename);
   }
+  await client.callTool({
+    name: "create_folder",
+    arguments: { path: "/Reports" },
+  });
   await publish("Inside a language model", "llm", "llm.html");
   await publish("How TLS 1.3 works", "tls", "tls.html");
   browser = await chromium.launch({ channel: "chrome" });
@@ -190,25 +195,38 @@ try {
   );
   const report = await readFile("demo/examples/flight-16.md", "utf8");
   const title = "Two catches, one flight";
-  await publish(title, "flight-16", "flight-16.md", draft(report));
+  await publish(title, "flight-16", "flight-16.md", draft(report), "/Reports");
   await owner.reload();
+  const reports = btn(owner, /Reports/);
+  await expect(reports).toContainText("1");
+  await shot(
+    owner,
+    "MCP",
+    "An agent files the report in /Reports.",
+    1.7,
+    reports,
+  );
+  await reports.click();
   const row = owner.getByRole("row").filter({ hasText: title });
   await expect(row.getByText("Private", { exact: true })).toBeVisible();
   await shot(
     owner,
     "MCP",
-    "An agent publishes a new report. Only the owner can see it.",
+    "New reports are private. Choose who gets the link.",
     2,
     btn(row, "Share " + title),
   );
   await btn(row, "Share " + title).click();
   const dialog = owner.getByRole("dialog");
   await dialog.getByLabel(/Allow unverified/).check();
+  await dialog
+    .getByLabel(/Expires at/)
+    .fill(new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 16));
   const create = btn(dialog, "Create share link");
   await shot(
     owner,
     "OWNER",
-    "Allow guest comments and create a review link.",
+    "Allow comments and set the link to expire in a week.",
     2,
     create,
   );
@@ -253,6 +271,15 @@ try {
   await btn(guest, "Post comment").click();
   await expect(guest.getByText(question, { exact: true })).toBeVisible();
   await shot(guest, "GUEST", "Feedback stays with the report.", 1.4);
+  await btn(owner, "All shared").click();
+  await expect(row.getByTitle("Unread comments")).toHaveText("1");
+  await shot(
+    owner,
+    "OWNER",
+    "All shared shows active links and unread feedback.",
+    1.7,
+    btn(row, "Comments for " + title),
+  );
   await btn(row, "Comments for " + title).click();
   await expect(dialog.getByText(question)).toBeVisible();
   await shot(
@@ -275,6 +302,16 @@ try {
   );
   await btn(dialog, "Replace file").click();
   await expect(dialog).toHaveCount(0);
+  await btn(row, "Version history for " + title).click();
+  await expect(dialog.getByText("v2 · Current")).toBeVisible();
+  await shot(
+    owner,
+    "OWNER",
+    "Preview, download or restore a previous revision.",
+    1.9,
+    btn(dialog, "Restore"),
+  );
+  await btn(dialog, "Close").click();
   await btn(row, "Comments for " + title).click();
   await dialog.getByLabel("Owner comment").fill(reply);
   await btn(dialog, "Post as owner").click();

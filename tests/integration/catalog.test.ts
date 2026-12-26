@@ -88,3 +88,20 @@ it("updates folder-filtered search and replacement text without changing URL or 
     detail.body.comments.map((item: { body: string }) => item.body),
   ).toEqual(["Persistent comment"]);
 });
+it("enforces sibling uniqueness, rejects cycles and keeps paths stable across failed moves", async () => {
+  const { application } = await setupApplication();
+  const repo = application.artifacts;
+  const a = repo.mkdir("/A");
+  const b = repo.mkdir("/B");
+  const child = repo.mkdir("/A/Docs");
+  repo.mkdir("/B/Docs");
+  expect(() => repo.mkdir("/A/docs")).toThrow(/already exists/);
+  expect(() => repo.mkdir("/A/..")).toThrow();
+  expect(() => repo.mkdir("/A//oops")).toThrow();
+  expect(() => repo.renameFolder(a.id, undefined, child.id)).toThrow(/itself/);
+  expect(() => repo.renameFolder(child.id, undefined, b.id)).toThrow(
+    /already exists/,
+  );
+  expect(() => repo.deleteFolder(a.id)).toThrow(/subfolders/);
+  expect(repo.folderId("/A/Docs")).toBe(child.id);
+});

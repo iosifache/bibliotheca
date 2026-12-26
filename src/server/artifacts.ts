@@ -27,12 +27,16 @@ export interface ArtifactRecord {
   folderName: string | null;
   createdAt: string;
   updatedAt: string;
+  unread: number;
+  expiresAt: string | null;
   shared: boolean;
   commentsEnabled: boolean;
   revision: number;
 }
 
 export interface FolderRecord {
+  parentId: string | null;
+  path: string;
   id: string;
   name: string;
   createdAt: string;
@@ -85,6 +89,8 @@ interface ArtifactRow {
   folder_name: string | null;
   created_at: string;
   updated_at: string;
+  unread: number;
+  expires_at: string | null;
   shared: number;
   comments_enabled: number;
   revision: number;
@@ -93,6 +99,20 @@ interface ArtifactRow {
 const slugPattern = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const textDecoder = new TextDecoder("utf-8", { fatal: true });
 
+function folderName(nameValue: string) {
+  const name = nameValue.trim();
+  if (name.includes("/") || name === "." || name === "..")
+    throw new ArtifactError(
+      "invalid_folder_name",
+      "Use a name without slashes or relative path components",
+    );
+  if (name.length < 1 || name.length > 100)
+    throw new ArtifactError(
+      "invalid_folder_name",
+      "Folder name must be between 1 and 100 characters",
+    );
+  return name;
+}
 export function cleanTitle(value: string): string {
   const title = value.trim();
   if (title.length < 1 || title.length > 200)
@@ -276,6 +296,8 @@ function mapArtifact(row: ArtifactRow): ArtifactRecord {
     folderName: row.folder_name,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
+    unread: row.unread,
+    expiresAt: row.expires_at,
     shared: Boolean(row.shared),
     commentsEnabled: Boolean(row.comments_enabled),
     revision: row.revision,
@@ -322,12 +344,17 @@ export class ArtifactRepository {
 
   private artifactSelect(): string {
     return `
-      SELECT a.*, f.name AS folder_name,
-        CASE WHEN s.artifact_id IS NOT NULL AND s.revoked_at IS NULL THEN 1 ELSE 0 END AS shared,
+      SELECT a.id, a.title, a.slug, a.file_type, a.media_type, a.original_name,
+        a.storage_path, a.size_bytes, a.sha256, a.folder_id, a.created_at,
+        a.updated_at, a.revision, f.name AS folder_name, s.expires_at,
+        (SELECT COUNT(*) FROM comments c
+          WHERE c.artifact_id = a.id AND c.author_type = 'guest' AND c.seen = 0) AS unread,
+        s.artifact_id IS NOT NULL AS shared,
         COALESCE(s.comments_enabled, 0) AS comments_enabled
       FROM artifacts a
       LEFT JOIN folders f ON f.id = a.folder_id
-      LEFT JOIN shares s ON s.artifact_id = a.id`;
+      LEFT JOIN shares s ON s.artifact_id = a.id AND s.revoked_at IS NULL
+        AND (s.expires_at IS NULL OR s.expires_at > strftime('%Y-%m-%dT%H:%M:%fZ','now'))`;
   }
 
   getArtifact(id: string): ArtifactRecord | null {
@@ -364,7 +391,7 @@ export class ArtifactRepository {
       conditions.push("a.folder_id = ?");
       parameters.push(options.folder);
     }
-    const limit = Math.min(Math.max(options.limit ?? 200, 1), 500);
+    const limit = options.limit ?? -1;
     const where = conditions.length ? ` WHERE ${conditions.join(" AND ")}` : "";
     const rows = this.database
       .prepare(
@@ -374,7 +401,7 @@ export class ArtifactRepository {
     return rows.map(mapArtifact);
   }
 
-  private usedStorageBytes(): number {
+  usedStorageBytes(): number {
     const row = this.database
       .prepare(
         "SELECT COALESCE((SELECT SUM(size_bytes) FROM artifacts), 0) + COALESCE((SELECT SUM(size_bytes) FROM artifact_revisions), 0) AS total",
@@ -710,7 +737,7 @@ export class ArtifactRepository {
       throw new ArtifactError("artifact_not_found", "Artifact not found", 404);
     const previous = this.database
       .prepare(
-        "SELECT revision, original_name AS filename, size_bytes AS sizeBytes, sha256, created_at AS createdAt FROM artifact_revisions WHERE artifact_id = ?",
+        "SELECT revision, file_type AS fileType, original_name AS filename, size_bytes AS sizeBytes, sha256, created_at AS createdAt FROM artifact_revisions WHERE artifact_id = ?",
       )
       .all(id);
     return [
@@ -718,6 +745,7 @@ export class ArtifactRepository {
       {
         revision: current.revision,
         filename: current.originalName,
+        fileType: current.fileType,
         sizeBytes: current.sizeBytes,
         sha256: current.sha256,
         createdAt: current.updatedAt,
@@ -776,9 +804,10 @@ export class ArtifactRepository {
     try {
       this.database
         .prepare(
-          "UPDATE artifacts SET title = ?, slug = ?, folder_id = ?, updated_at = ? WHERE id = ?",
+          // updated_at identifies the file revision and anchors annotations.
+          "UPDATE artifacts SET title = ?, slug = ?, folder_id = ? WHERE id = ?",
         )
-        .run(title, slug, folderId, new Date().toISOString(), id);
+        .run(title, slug, folderId, id);
     } catch (error) {
       if (constraintError(error))
         throw new ArtifactError(
@@ -791,12 +820,32 @@ export class ArtifactRepository {
     return this.getArtifact(id)!;
   }
 
+  folderId(path: string): string | null {
+    if (path === "/") return null;
+    const folder = this.listFolders().find((f) => f.path === path);
+    if (!folder)
+      throw new ArtifactError("folder_not_found", "Folder not found", 404);
+    return folder.id;
+  }
+  mkdir(path: string) {
+    if (!path.startsWith("/") || path.includes("//") || path.endsWith("/"))
+      throw new ArtifactError("invalid_path", "Use an absolute folder path");
+    const index = path.lastIndexOf("/");
+    return this.createFolder(
+      path.slice(index + 1),
+      this.folderId(path.slice(0, index) || "/"),
+    );
+  }
   listFolders(): FolderRecord[] {
     return this.database
       .prepare(
-        `SELECT f.id, f.name, f.created_at, f.updated_at, COUNT(a.id) AS artifact_count
-      FROM folders f LEFT JOIN artifacts a ON a.folder_id = f.id
-      GROUP BY f.id ORDER BY f.name COLLATE NOCASE`,
+        `WITH RECURSIVE tree(id,path) AS (
+ SELECT id,'/'||name FROM folders WHERE parent_id IS NULL
+ UNION ALL SELECT f.id,t.path||'/'||f.name FROM folders f JOIN tree t ON f.parent_id=t.id
+ )
+ SELECT f.id,f.parent_id,t.path,f.name,f.created_at,f.updated_at, COUNT(a.id) AS artifact_count
+      FROM folders f JOIN tree t ON f.id=t.id LEFT JOIN artifacts a ON a.folder_id = f.id
+      GROUP BY f.id ORDER BY t.path COLLATE NOCASE`,
       )
       .all()
       .map((row) => {
@@ -812,6 +861,8 @@ export class ArtifactRepository {
           name: item.name,
           createdAt: item.created_at,
           updatedAt: item.updated_at,
+          parentId: row.parent_id as string | null,
+          path: String(row.path),
           artifactCount: item.artifact_count,
         };
       });
@@ -821,21 +872,25 @@ export class ArtifactRepository {
     return this.listFolders().find((folder) => folder.id === id) ?? null;
   }
 
-  createFolder(nameValue: string): FolderRecord {
-    const name = nameValue.trim();
-    if (name.length < 1 || name.length > 100)
+  createFolder(
+    nameValue: string,
+    parentId: string | null = null,
+  ): FolderRecord {
+    if (parentId && !this.getFolder(parentId))
       throw new ArtifactError(
-        "invalid_folder_name",
-        "Folder name must be between 1 and 100 characters",
+        "folder_not_found",
+        "Parent folder not found",
+        404,
       );
+    const name = folderName(nameValue);
     const id = randomUUID();
     const now = new Date().toISOString();
     try {
       this.database
         .prepare(
-          "INSERT INTO folders (id, name, created_at, updated_at) VALUES (?, ?, ?, ?)",
+          "INSERT INTO folders (id, name, created_at, updated_at,parent_id) VALUES (?, ?, ?, ?,?)",
         )
-        .run(id, name, now, now);
+        .run(id, name, now, now, parentId);
     } catch (error) {
       if (constraintError(error))
         throw new ArtifactError(
@@ -848,17 +903,38 @@ export class ArtifactRepository {
     return this.getFolder(id)!;
   }
 
-  renameFolder(id: string, nameValue: string): FolderRecord {
-    const name = nameValue.trim();
-    if (name.length < 1 || name.length > 100)
+  renameFolder(
+    id: string,
+    nameValue?: string,
+    parentId?: string | null,
+  ): FolderRecord {
+    const current = this.getFolder(id);
+    if (!current)
+      throw new ArtifactError("folder_not_found", "Folder not found", 404);
+    nameValue ??= current.name;
+    if (parentId === undefined) parentId = current.parentId;
+    const target = parentId ? this.getFolder(parentId) : null;
+    if (
+      target &&
+      (target.id === id || target.path.startsWith(current.path + "/"))
+    )
       throw new ArtifactError(
-        "invalid_folder_name",
-        "Folder name must be between 1 and 100 characters",
+        "invalid_move",
+        "Cannot move a folder into itself",
       );
+    if (parentId && !target)
+      throw new ArtifactError(
+        "folder_not_found",
+        "Parent folder not found",
+        404,
+      );
+    const name = folderName(nameValue);
     try {
       const result = this.database
-        .prepare("UPDATE folders SET name = ?, updated_at = ? WHERE id = ?")
-        .run(name, new Date().toISOString(), id);
+        .prepare(
+          "UPDATE folders SET name = ?, updated_at = ?,parent_id=? WHERE id = ?",
+        )
+        .run(name, new Date().toISOString(), parentId, id);
       if (result.changes !== 1)
         throw new ArtifactError("folder_not_found", "Folder not found", 404);
     } catch (error) {
@@ -875,6 +951,12 @@ export class ArtifactRepository {
   }
 
   deleteFolder(id: string): void {
+    if (this.listFolders().some((f) => f.parentId === id))
+      throw new ArtifactError(
+        "folder_not_empty",
+        "Move subfolders before deleting this folder",
+        409,
+      );
     const result = this.database
       .prepare("DELETE FROM folders WHERE id = ?")
       .run(id);

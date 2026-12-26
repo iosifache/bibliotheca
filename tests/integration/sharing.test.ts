@@ -118,3 +118,46 @@ it("uses token fragments, denies bare slugs, preserves links on replacement, and
     .send({ token: oldToken });
   expect(oldLinkExchange.status).toBe(404);
 });
+it("expired links cannot establish or reuse sessions and re-sharing rotates the token", async () => {
+  const { application, createHtml, exchangeShare, admin, csrfToken } =
+    await setupApplication();
+  const { id } = await createHtml();
+  const save = (expiresAt: string) =>
+    admin
+      .post("/api/artifacts/" + id + "/share")
+      .set("Host", adminHost)
+      .set("Origin", adminOrigin)
+      .set("X-CSRF-Token", csrfToken)
+      .send({ expiresAt, commentsEnabled: true });
+  await save("2000-01-01T00:00:00Z").expect(400);
+  const {
+    body: { share },
+  } = await save("2099-01-01T00:00:00Z").expect(201);
+  const { path, content } = await exchangeShare(share.url);
+  await content
+    .get(path + "/meta")
+    .set("Host", contentHost)
+    .expect(200);
+  application.database
+    .prepare("UPDATE shares SET expires_at=? WHERE artifact_id=?")
+    .run("2000-01-01T00:00:00.000Z", id);
+  expect(application.artifacts.getArtifact(id)?.shared).toBe(false);
+  expect(application.sharing.getShareDetails(id)).toBeNull();
+  await content
+    .get(path + "/meta")
+    .set("Host", contentHost)
+    .expect(404);
+  const fresh = request.agent(application.app);
+  await fresh
+    .post(path + "/session")
+    .set("Host", contentHost)
+    .set("Origin", contentOrigin)
+    .send({ token: new URL(share.url).hash.slice(3) })
+    .expect(404);
+  const replacement = await save("2099-01-01T00:00:00Z");
+  expect(replacement.body.share.url).not.toBe(share.url);
+  await content
+    .get(path + "/meta")
+    .set("Host", contentHost)
+    .expect(404);
+});

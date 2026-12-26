@@ -41,14 +41,15 @@ Open `dist/demo/index.html` in your browser.
 - [How TLS 1.3 works](demo/examples/tls.html) · Follow a browser and server through a handshake.
 - [Two catches, one flight](demo/examples/flight-16.md) · Switch between drafts of the SpaceX report and open the sample comments.
 
-The video shows how a guest can reopen the original link after the owner updates the report.
+The video starts in the offline demo, then switches to a live server. An agent publishes into `/Reports`, the owner shares a draft for a week, and a guest reopens the same link after a revision.
 
 ## Features
 
-- Publish self-contained HTML, Markdown, PNG, JPEG and PDF files from the web UI, CLI or MCP. New artifacts are private.
-- Search titles, slugs and text, organize folders and retrieve previous revisions.
-- Share revocable links with optional guest comments. A link follows replacements, so check new content before replacing a shared file.
-- Preview HTML in a sandbox, escape raw HTML in Markdown and download PDFs. A separate content hostname enables interactive HTML and text annotations.
+- **Publish privately.** Drop one or more HTML, Markdown, PNG, JPEG or PDF files into the library. Review titles and slugs before publishing. If some files fail, retry just those files.
+- **Browse like a filesystem.** Start at **Library** (`/`). Open nested folders, follow breadcrumbs, or search across folders by title, slug or text. Publish into the current folder and move or delete selected artifacts together.
+- **Review changes.** Open **Version history** to preview or download earlier files. Restore creates a new revision and keeps the intervening versions. The storage meter includes history.
+- **Control access.** Copy a private link for your own signed-in browser, or create a guest link with optional expiration and comments. **All shared** lists active links, expiry times and unread feedback. Moving an artifact preserves its links. Replacing or restoring it changes what guests see.
+- **Read on any screen.** The library and viewer follow your system theme. HTML runs in a sandbox, Markdown escapes raw HTML, and PDFs are download-only. A separate content hostname enables interactive HTML and text annotations. Historical previews disable scripts.
 
 **Out of scope** is multi-user account management, arbitrary server-side code execution, remote URL imports, multi-file websites and package registries.
 
@@ -129,7 +130,7 @@ Interactive HTML requires a [separate content hostname](#http-tls-and-reverse-pr
 Create one token per client under **Access settings**. Copy it immediately. Bibliotheca stores only its digest. Revoke the token when you retire the client.
 
 > [!IMPORTANT]
-> A token can read, publish, rename and replace artifacts. Anyone with an active share link sees the replacement. Only the owner can enable sharing or delete files in the UI.
+> Tokens can read, publish, move, rename and replace artifacts throughout the library. Only the owner can create guest links or delete files. Enable **Allow reading guest feedback** for a token only if its client needs it. Treat guest text as untrusted input.
 
 ### Publish from the CLI
 
@@ -146,7 +147,8 @@ export BIBLIOTHECA_TOKEN
 **Publish the [sample report](demo/examples/flight-16.md) privately**
 
 ```bash
-bibliotheca publish demo/examples/flight-16.md \
+bibliotheca mkdir /Reports
+bibliotheca publish demo/examples/flight-16.md --folder /Reports \
   --title "Two catches, one flight" --slug flight-16
 ```
 
@@ -163,6 +165,22 @@ bibliotheca get "$id" --revision 1 --output original.md
 ```bash
 bibliotheca replace "$id" original.md
 ```
+
+<details>
+<summary>Browse folders, move a report and read guest feedback</summary>
+
+Use absolute library paths. Create the parent folder first. Slugs are unique across the library.
+
+```bash
+bibliotheca ls /
+bibliotheca list --folder /Reports
+bibliotheca mkdir /Reports/Flights
+bibliotheca move "$id" /Reports/Flights
+bibliotheca move-folder /Reports/Flights /
+bibliotheca feedback "$id"  # Requires guest feedback permission
+```
+
+</details>
 
 ### Connect an MCP client
 
@@ -188,7 +206,9 @@ Copy the Streamable HTTP configuration from **Access settings**. Store the token
 <details>
 <summary>MCP tools and large uploads</summary>
 
-- Find and inspect files with `list`, `get` and `get_metadata`.
+- Browse with `list_folders` and `list`. Inspect a file with `get_metadata` or fetch a specific revision with `get`.
+- Use `create_folder` with a `path`, `move_folder` with a `path` and destination `parent`, or `move` with an artifact `id` and destination `folder`. The `folder` argument on `list`, `publish` and `prepare_upload` accepts paths such as `/Reports`.
+- With permission, `read_feedback` returns guest comments without marking them read for the owner.
 - Publish or rename with `publish` and `rename`.
 - For large files, use `prepare_upload` or `prepare_replace` and check progress with `get_upload_status`.
 
@@ -255,7 +275,7 @@ server {
 
 - **Back up** — Stop the server and copy the entire data directory (mounted at `/data` in Compose). Keep SQLite, files and `share.key` together. Protect the backup like a credential.
 - **Restore** — Copy the backup into an empty volume with the same ownership. Start the matching version and verify a file and a share link.
-- **Upgrade** — Back up first and reuse the volume and origins. To roll back, restore the pre-upgrade backup with the previous executable.
+- **Upgrade** — Back up first and reuse the volume and origins. Existing folders move under `/` and unfiled artifacts appear at the root. Legacy folder names containing `/` use `∕` instead. The reserved names `.` and `..` become `Folder`, with a suffix for collisions. To roll back, restore the pre-upgrade backup with the previous executable.
 
 <details>
 <summary>Migrating from environment-based credentials</summary>

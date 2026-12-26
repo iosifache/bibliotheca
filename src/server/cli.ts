@@ -8,8 +8,13 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 
 const help = `Bibliotheca ${project.version}
   serve [--port 3000] [--host 127.0.0.1] [--data-dir ./data]
-  list [--search TEXT]
-  publish FILE [--title TITLE] [--slug SLUG]
+  list [--search TEXT] [--folder PATH]
+  ls [PATH]
+  mkdir PATH
+  move ID PATH
+  move-folder PATH PARENT
+  feedback ID
+  publish FILE [--folder PATH] [--title TITLE] [--slug SLUG]
   get ID [--revision NUMBER] [--output FILE]
   replace ID FILE
   version
@@ -36,6 +41,7 @@ export async function cli(args: string[]) {
       slug: { type: "string" },
       output: { type: "string" },
       revision: { type: "string" },
+      folder: { type: "string" },
       search: { type: "string" },
     },
   });
@@ -56,6 +62,11 @@ export async function cli(args: string[]) {
     publish: 1,
     get: 1,
     list: 0,
+    ls: params.length === 0 ? 0 : 1,
+    mkdir: 1,
+    move: 2,
+    "move-folder": 2,
+    feedback: 1,
     replace: 2,
   };
   if (params.length !== arity[command]) throw Error(help);
@@ -84,9 +95,22 @@ export async function cli(args: string[]) {
       if (response.isError) throw Error(block.text);
       return JSON.parse(block.text);
     }
-    if (command === "list")
+    const operations: Record<string, [string, Record<string, unknown>]> = {
+      ls: ["list_folders", { path: params[0] ?? "/" }],
+      mkdir: ["create_folder", { path: params[0] }],
+      move: ["move", { id: params[0], folder: params[1] }],
+      "move-folder": ["move_folder", { path: params[0], parent: params[1] }],
+      feedback: ["read_feedback", { id: params[0] }],
+    };
+    if (operations[command])
+      console.log(JSON.stringify(await call(...operations[command]), null, 2));
+    else if (command === "list")
       console.log(
-        JSON.stringify(await call("list", { search: values.search }), null, 2),
+        JSON.stringify(
+          await call("list", { search: values.search, folder: values.folder }),
+          null,
+          2,
+        ),
       );
     else if (command === "get") {
       const result = await call("get", {
@@ -106,6 +130,7 @@ export async function cli(args: string[]) {
           ? { id: params[0] }
           : {
               title,
+              folder: values.folder,
               slug:
                 values.slug ||
                 title

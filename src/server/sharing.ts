@@ -23,6 +23,7 @@ interface ShareRow {
   token_tag: string;
   comments_enabled: number;
   created_at: string;
+  expires_at: string | null;
   revoked_at: string | null;
 }
 
@@ -40,6 +41,7 @@ export interface ContentAuthorization {
 }
 
 export interface ShareDetails {
+  expiresAt: string | null;
   url: string;
   commentsEnabled: boolean;
   createdAt: string;
@@ -99,20 +101,29 @@ export class SharingService {
     );
   }
 
-  enableShare(artifactId: string, commentsEnabled: boolean): ShareDetails {
+  enableShare(
+    artifactId: string,
+    commentsEnabled: boolean,
+    expiresAt?: string | null,
+  ): ShareDetails {
     const artifact = this.artifacts.getArtifact(artifactId);
     if (!artifact)
       throw new ArtifactError("artifact_not_found", "Artifact not found", 404);
     let row = this.rowForArtifact(artifactId);
     const now = new Date().toISOString();
-    if (!row || row.revoked_at) {
+    if (expiresAt && expiresAt <= now)
+      throw new ArtifactError(
+        "invalid_expiration",
+        "Choose a future expiration",
+      );
+    if (!row || row.revoked_at || (row.expires_at && row.expires_at <= now)) {
       const rawToken = token();
       const encrypted = this.encrypt(rawToken);
       this.database
         .prepare(
           `INSERT INTO shares
-        (artifact_id, token_hash, token_ciphertext, token_iv, token_tag, comments_enabled, created_at, revoked_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, NULL)
+        (artifact_id, token_hash, token_ciphertext, token_iv, token_tag, comments_enabled, created_at, revoked_at,expires_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, NULL,?)
         ON CONFLICT(artifact_id) DO UPDATE SET
           token_hash = excluded.token_hash,
           token_ciphertext = excluded.token_ciphertext,
@@ -120,7 +131,7 @@ export class SharingService {
           token_tag = excluded.token_tag,
           comments_enabled = excluded.comments_enabled,
           created_at = excluded.created_at,
-          revoked_at = NULL`,
+          revoked_at = NULL,expires_at=excluded.expires_at`,
         )
         .run(
           artifactId,
@@ -130,17 +141,25 @@ export class SharingService {
           encrypted.tag,
           commentsEnabled ? 1 : 0,
           now,
+          expiresAt ?? null,
         );
       row = this.rowForArtifact(artifactId)!;
-    } else if (Boolean(row.comments_enabled) !== commentsEnabled) {
+    } else {
       this.database
-        .prepare("UPDATE shares SET comments_enabled = ? WHERE artifact_id = ?")
-        .run(commentsEnabled ? 1 : 0, artifactId);
+        .prepare(
+          "UPDATE shares SET comments_enabled = ?,expires_at=? WHERE artifact_id = ?",
+        )
+        .run(
+          commentsEnabled ? 1 : 0,
+          expiresAt === undefined ? row.expires_at : expiresAt,
+          artifactId,
+        );
       row = this.rowForArtifact(artifactId)!;
     }
     const rawToken = this.decrypt(row);
     return {
       url: `${this.config.contentOrigin.origin}/a/${encodeURIComponent(artifact.slug)}#t=${rawToken}`,
+      expiresAt: row.expires_at,
       commentsEnabled: Boolean(row.comments_enabled),
       createdAt: row.created_at,
     };
@@ -151,9 +170,15 @@ export class SharingService {
     if (!artifact)
       throw new ArtifactError("artifact_not_found", "Artifact not found", 404);
     const row = this.rowForArtifact(artifactId);
-    if (!row || row.revoked_at) return null;
+    if (
+      !row ||
+      row.revoked_at ||
+      (row.expires_at && row.expires_at <= new Date().toISOString())
+    )
+      return null;
     return {
       url: `${this.config.contentOrigin.origin}/a/${encodeURIComponent(artifact.slug)}#t=${this.decrypt(row)}`,
+      expiresAt: row.expires_at,
       commentsEnabled: Boolean(row.comments_enabled),
       createdAt: row.created_at,
     };
@@ -197,7 +222,7 @@ export class SharingService {
     const digest = tokenHash(rawToken);
     const row = this.database
       .prepare(
-        "SELECT * FROM shares WHERE artifact_id = ? AND token_hash = ? AND revoked_at IS NULL",
+        "SELECT * FROM shares WHERE artifact_id = ? AND token_hash = ? AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now'))",
       )
       .get(artifact.id, digest) as ShareRow | undefined;
     if (!row)
@@ -412,7 +437,7 @@ export class SharingService {
       return { artifact, kind: "owner", commentsEnabled: true };
     const share = this.database
       .prepare(
-        "SELECT * FROM shares WHERE artifact_id = ? AND token_hash = ? AND revoked_at IS NULL",
+        "SELECT * FROM shares WHERE artifact_id = ? AND token_hash = ? AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now'))",
       )
       .get(artifact.id, session.share_token_hash) as ShareRow | undefined;
     if (!share) return null;
@@ -527,6 +552,14 @@ export class CommentRepository {
     private readonly artifacts: ArtifactRepository,
   ) {}
 
+  markRead(id: string, ids: string[]) {
+    const mark = this.database.prepare(
+      "UPDATE comments SET seen=1 WHERE artifact_id=? AND id=?",
+    );
+    this.database.transaction(() => {
+      for (const comment of ids) mark.run(id, comment);
+    })();
+  }
   list(artifactId: string): CommentRecord[] {
     const artifact = this.artifacts.getArtifact(artifactId);
     if (!artifact)

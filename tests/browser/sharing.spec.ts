@@ -81,3 +81,61 @@ test("revocation closes active sessions and invalidates the old link even after 
     guest.frameLocator("#preview").getByText("First draft"),
   ).toBeVisible();
 });
+test("private links require owner login and open even when root has no files", async ({
+  owner,
+  guest,
+  baseURL,
+}) => {
+  await owner
+    .context()
+    .grantPermissions(["clipboard-read", "clipboard-write"], {
+      origin: baseURL,
+    });
+  const item = await publish(owner);
+  await item.getByRole("button", { name: /Copy private/ }).click();
+  await expect(owner.getByText("Private link copied")).toBeVisible();
+  const url = await owner.evaluate(() => navigator.clipboard.readText());
+  expect(url).toMatch(/\/?\?view=[a-f0-9-]+$/);
+  await guest.goto(url);
+  await expect(guest.getByLabel("Admin password")).toBeVisible();
+  await owner.getByRole("button", { name: "Folders" }).click();
+  await owner.getByPlaceholder("New folder name").fill("Hidden");
+  await owner.getByText("Create", { exact: true }).click();
+  await expect(
+    owner.getByRole("dialog").getByText("Hidden", { exact: true }),
+  ).toBeVisible();
+  await owner.getByRole("button", { name: "Close" }).click();
+  await item
+    .getByLabel("Folder for Field notes")
+    .selectOption({ label: "/Hidden" });
+  await expect(item).toHaveCount(0);
+  await owner.goto(url);
+  await expect(
+    owner
+      .frameLocator('iframe[title="Preview Field notes"]')
+      .frameLocator("#preview")
+      .getByRole("heading"),
+  ).toHaveText("First draft");
+});
+test("shared view includes expiry and removes revoked links", async ({
+  owner,
+}) => {
+  const item = await publish(owner);
+  await publish(owner, { title: "Other", slug: "other" });
+  await item.getByRole("button", { name: /Share Field/ }).click();
+  const dialog = owner.getByRole("dialog");
+  await expect(dialog.getByText("Create share link")).toBeEnabled();
+  await dialog.getByLabel(/Expires at/).fill("2099-12-25T12:00");
+  await dialog.getByText("Create share link").click();
+  await expect(dialog.locator("input[readonly]")).toBeVisible();
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await owner.getByRole("button", { name: "All shared" }).click();
+  await expect(owner.getByText("Other", { exact: true })).toHaveCount(0);
+  await expect(item).toContainText("2099");
+  await item.getByRole("button", { name: /Share Field/ }).click();
+  await dialog.getByText("Revoke", { exact: true }).click();
+  await owner.getByText("Revoke link", { exact: true }).click();
+  await expect(dialog.getByText("This artifact is private.")).toBeVisible();
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await expect(item).toHaveCount(0);
+});

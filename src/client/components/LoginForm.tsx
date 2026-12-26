@@ -41,7 +41,7 @@ export function LoginForm({
   }
   return (
     <main className="grid min-h-screen place-items-center p-4">
-      <Card className="w-full max-w-md border-slate-300/80 bg-white/90 shadow-2xl backdrop-blur">
+      <Card className="w-full max-w-md border-border bg-card shadow-2xl backdrop-blur">
         <CardHeader className="space-y-4 text-center">
           <img src={logo} alt="" className="mx-auto size-16" />
           <div>

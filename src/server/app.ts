@@ -51,7 +51,10 @@ export async function createApplication(config: AppConfig) {
     "/api",
     createAdminApi({ config, artifacts, sessions, sharing, comments }),
   );
-  admin.use("/mcp", createMcpRouter({ config, artifacts, uploads, sessions }));
+  admin.use(
+    "/mcp",
+    createMcpRouter({ config, artifacts, uploads, sessions, comments }),
+  );
 
   const clientDirectory = path.resolve("dist/client");
   if (isSea()) {

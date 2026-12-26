@@ -1,3 +1,4 @@
+import { renderMarkdown } from "./markdown.js";
 import express, {
   type NextFunction,
   type Request,
@@ -6,7 +7,11 @@ import express, {
 import multer from "multer";
 import { z } from "zod";
 import { placeholder, type AppConfig } from "./config.js";
-import { ArtifactError, type ArtifactRepository } from "./artifacts.js";
+import {
+  ArtifactError,
+  type ArtifactRecord,
+  type ArtifactRepository,
+} from "./artifacts.js";
 import {
   AdminSessionService,
   FixedWindowRateLimiter,
@@ -20,6 +25,9 @@ import {
   serializeArtifact,
 } from "./http.js";
 
+function ownerArtifact(a: ArtifactRecord) {
+  return { ...serializeArtifact(a), unread: a.unread, expiresAt: a.expiresAt };
+}
 const credentialsSchema = z
   .object({ password: z.string().min(1).max(1024) })
   .strict();
@@ -31,9 +39,21 @@ const artifactUpdateSchema = z
   })
   .strict();
 const shareSchema = z
-  .object({ commentsEnabled: z.boolean().default(false) })
+  .object({
+    commentsEnabled: z.boolean().default(false),
+    expiresAt: z.iso
+      .datetime()
+      .transform((v) => new Date(v).toISOString())
+      .nullable()
+      .optional(),
+  })
   .strict();
-const folderSchema = z.object({ name: z.string() }).strict();
+const folderSchema = z
+  .object({
+    name: z.string(),
+    parentId: z.string().uuid().nullable().optional(),
+  })
+  .strict();
 const commentSchema = z.object({ body: z.string() }).strict();
 
 function parse<T>(schema: z.ZodType<T>, value: unknown): T {
@@ -191,11 +211,16 @@ export function createAdminApi(
 
   router.use(express.json({ limit: "64kb", strict: true }));
   router.post("/tokens", (request, response) => {
-    const { name } = parse(
-      z.object({ name: z.string().trim().min(1).max(64) }).strict(),
+    const { name, feedback } = parse(
+      z
+        .object({
+          name: z.string().trim().min(1).max(64),
+          feedback: z.boolean().optional(),
+        })
+        .strict(),
       request.body,
     );
-    response.status(201).json(sessions.addToken(name));
+    response.status(201).json(sessions.addToken(name, undefined, feedback));
   });
   router.delete("/tokens/:id", (request, response) => {
     sessions.revokeToken(request.params.id);
@@ -246,9 +271,11 @@ export function createAdminApi(
         ? request.query.folder
         : undefined;
     response.json({
-      artifacts: artifacts
-        .listArtifacts({ search, folder })
-        .map(serializeArtifact),
+      storage: {
+        used: artifacts.usedStorageBytes(),
+        limit: config.storageLimitBytes,
+      },
+      artifacts: artifacts.listArtifacts({ search, folder }).map(ownerArtifact),
     });
   });
 
@@ -271,7 +298,7 @@ export function createAdminApi(
           contents: request.file.buffer,
         },
       });
-      response.status(201).json({ artifact: serializeArtifact(artifact) });
+      response.status(201).json({ artifact: ownerArtifact(artifact) });
     },
   );
 
@@ -280,16 +307,63 @@ export function createAdminApi(
     if (!artifact)
       throw new ArtifactError("artifact_not_found", "Artifact not found", 404);
     response.json({
-      artifact: serializeArtifact(artifact),
+      artifact: ownerArtifact(artifact),
       share: sharing.getShareDetails(artifact.id),
       comments: comments.list(artifact.id),
     });
   });
 
+  router.post("/artifacts/:id/read", (req, res) => {
+    const { ids } = parse(
+      z.object({ ids: z.array(z.string().uuid()) }),
+      req.body,
+    );
+    comments.markRead(req.params.id, ids);
+    res.status(204).end();
+  });
+  router.get("/artifacts/:id/revisions", (req, res) =>
+    res.json(artifacts.listArtifactRevisions(req.params.id)),
+  );
+  router.get("/artifacts/:id/revisions/:revision", async (req, res) => {
+    const { artifact, contents } = await artifacts.readArtifactRevision(
+      req.params.id,
+      parse(z.coerce.number().int().positive(), req.params.revision),
+    );
+    if (req.query.preview === "1") {
+      if (artifact.fileType === "pdf")
+        throw new ArtifactError("download_only", "Download PDF to view");
+      const html =
+        artifact.fileType === "markdown"
+          ? renderMarkdown(contents.toString())
+          : artifact.fileType === "html"
+            ? contents.toString()
+            : `<img style="max-width:100%" src="data:${artifact.mediaType};base64,${contents.toString("base64")}">`;
+      return res.json({ html });
+    }
+    res
+      .set("Content-Security-Policy", "default-src 'none'; sandbox")
+      .attachment(artifact.originalName)
+      .type("application/octet-stream")
+      .send(contents);
+  });
+  router.post(
+    "/artifacts/:id/revisions/:revision/restore",
+    async (req, res) => {
+      const { artifact, contents } = await artifacts.readArtifactRevision(
+        req.params.id,
+        parse(z.coerce.number().int().positive(), req.params.revision),
+      );
+      await artifacts.replaceArtifact(req.params.id, {
+        originalName: artifact.originalName,
+        contents,
+      });
+      res.status(204).end();
+    },
+  );
   router.patch("/artifacts/:id", (request, response) => {
     const input = parse(artifactUpdateSchema, request.body);
     response.json({
-      artifact: serializeArtifact(
+      artifact: ownerArtifact(
         artifacts.updateArtifact(routeParameter(request.params.id), input),
       ),
     });
@@ -312,7 +386,7 @@ export function createAdminApi(
           contents: request.file.buffer,
         },
       );
-      response.json({ artifact: serializeArtifact(artifact) });
+      response.json({ artifact: ownerArtifact(artifact) });
     },
   );
 
@@ -328,21 +402,23 @@ export function createAdminApi(
   });
 
   router.post("/artifacts/:id/share", (request, response) => {
-    const { commentsEnabled } = parse(shareSchema, request.body);
+    const { commentsEnabled, expiresAt } = parse(shareSchema, request.body);
     response.status(201).json({
       share: sharing.enableShare(
         routeParameter(request.params.id),
         commentsEnabled ?? false,
+        expiresAt,
       ),
     });
   });
 
   router.patch("/artifacts/:id/share", (request, response) => {
-    const { commentsEnabled } = parse(shareSchema, request.body);
+    const { commentsEnabled, expiresAt } = parse(shareSchema, request.body);
     response.json({
       share: sharing.enableShare(
         routeParameter(request.params.id),
         commentsEnabled ?? false,
+        expiresAt,
       ),
     });
   });
@@ -374,14 +450,20 @@ export function createAdminApi(
   });
 
   router.post("/folders", (request, response) => {
-    const { name } = parse(folderSchema, request.body);
-    response.status(201).json({ folder: artifacts.createFolder(name) });
+    const { name, parentId } = parse(folderSchema, request.body);
+    response
+      .status(201)
+      .json({ folder: artifacts.createFolder(name, parentId) });
   });
 
   router.patch("/folders/:id", (request, response) => {
-    const { name } = parse(folderSchema, request.body);
+    const { name, parentId } = parse(folderSchema.partial(), request.body);
     response.json({
-      folder: artifacts.renameFolder(routeParameter(request.params.id), name),
+      folder: artifacts.renameFolder(
+        routeParameter(request.params.id),
+        name,
+        parentId,
+      ),
     });
   });
 
