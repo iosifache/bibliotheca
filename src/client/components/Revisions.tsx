@@ -15,12 +15,14 @@ interface Revision {
   sizeBytes: number;
 }
 export function Revisions({
+  download,
   id,
   title,
   api,
   close,
   refresh,
 }: {
+  download?: (id: string, revision: number) => string;
   id: string;
   title: string;
   api: (path: string, options?: RequestInit) => Promise<unknown>;
@@ -120,12 +122,14 @@ export function Revisions({
             )}
             <a
               className="underline"
-              href={path + "/" + v.revision}
+              href={
+                download ? download(id, v.revision) : path + "/" + v.revision
+              }
               download={v.filename}
             >
               Download
             </a>
-            {i !== 0 && (
+            {!download && i !== 0 && (
               <Button
                 size="sm"
                 disabled={busy}

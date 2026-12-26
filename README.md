@@ -23,7 +23,7 @@ Bibliotheca is a lightweight, self-hosted artifact server for HTML, Markdown, im
 
 ## Read-only demo
 
-Open `index.html` from the `bibliotheca-demo` artifact of a [Static demo run](https://github.com/iosifache/bibliotheca/actions/workflows/demo.yml). Select **Sign in** with the prefilled demo password (`bibliotheca-demo`). The demo runs entirely in your browser. Refresh to start over.
+Open `index.html` from the `bibliotheca-demo` artifact of a [Static demo run](https://github.com/iosifache/bibliotheca/actions/workflows/demo.yml). Select **Sign in** with the prefilled demo password (`bibliotheca-demo`). You’ll start at the library root, just as you would on a live server. The demo uses the same views with local sample files and editing disabled. It works offline. Refresh to start over.
 
 <details>
 <summary>Build the offline demo from source with Node.js 26</summary>
@@ -39,7 +39,7 @@ Open `dist/demo/index.html` in your browser.
 
 - [Inside a language model](demo/examples/llm.html) · Select a token to explore attention, then change the output temperature.
 - [How TLS 1.3 works](demo/examples/tls.html) · Follow a browser and server through a handshake.
-- [Two catches, one flight](demo/examples/flight-16.md) · Switch between drafts of the SpaceX report and open the sample comments.
+- [Two catches, one flight](demo/examples/flight-16.md) · Open **Reports**, then select **Version history** to compare drafts or **Comments** to read the review.
 
 The video starts in the offline demo, then switches to a live server. An agent publishes into `/Reports`, the owner shares a draft for a week, and a guest reopens the same link after a revision.
 

@@ -464,11 +464,13 @@ function RenameDialog({
 }
 
 function PreviewDialog({
+  offline,
   artifact,
   url,
   onOpenChange,
 }: {
   artifact: Artifact | null;
+  offline: boolean;
   url: string | null;
   onOpenChange: (value: boolean) => void;
 }) {
@@ -484,7 +486,9 @@ function PreviewDialog({
           <iframe
             title={`Preview ${artifact?.title}`}
             className="h-full w-full border-0 bg-white"
-            src={`${url}&admin=1`}
+            src={offline ? undefined : `${url}&admin=1`}
+            srcDoc={offline ? url : undefined}
+            sandbox={offline ? "allow-scripts" : undefined}
           />
         )}
       </DialogContent>
@@ -651,6 +655,7 @@ function ShareDialog({
 }
 
 function CommentsDialog({
+  readOnly,
   artifact,
   details,
   open,
@@ -659,6 +664,7 @@ function CommentsDialog({
   refreshDetails,
   confirm,
 }: {
+  readOnly: boolean;
   artifact: Artifact | null;
   details: ArtifactDetails | null;
   open: boolean;
@@ -704,27 +710,30 @@ function CommentsDialog({
                     : ""}{" "}
                   · {new Date(comment.createdAt).toLocaleString()}
                 </span>
-                <Button
-                  size="icon"
-                  variant="ghost"
-                  aria-label="Delete comment"
-                  onClick={() =>
-                    confirm({
-                      title: "Delete comment?",
-                      description: "This comment will be permanently removed.",
-                      actionLabel: "Delete",
-                      destructive: true,
-                      run: async () => {
-                        await api(`/api/comments/${comment.id}`, {
-                          method: "DELETE",
-                        });
-                        await refreshDetails();
-                      },
-                    })
-                  }
-                >
-                  <Trash2 className="h-4 w-4" />
-                </Button>
+                {!readOnly && (
+                  <Button
+                    size="icon"
+                    variant="ghost"
+                    aria-label="Delete comment"
+                    onClick={() =>
+                      confirm({
+                        title: "Delete comment?",
+                        description:
+                          "This comment will be permanently removed.",
+                        actionLabel: "Delete",
+                        destructive: true,
+                        run: async () => {
+                          await api(`/api/comments/${comment.id}`, {
+                            method: "DELETE",
+                          });
+                          await refreshDetails();
+                        },
+                      })
+                    }
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </Button>
+                )}
               </div>
               {comment.annotation && (
                 <blockquote className="mb-2 border-l-2 border-neutral-500 bg-neutral-100 px-3 py-2 text-xs text-neutral-900">
@@ -743,21 +752,23 @@ function CommentsDialog({
           <p className="text-sm text-muted-foreground">No comments yet.</p>
         )}
       </div>
-      <form onSubmit={submit} className="grid gap-3">
-        <label className="field-label">
-          Owner comment
-          <textarea
-            className="field"
-            value={body}
-            onChange={(event) => setBody(event.target.value)}
-            maxLength={5000}
-            required
-          />
-        </label>
-        <DialogFooter>
-          <Button disabled={busy}>Post as owner</Button>
-        </DialogFooter>
-      </form>
+      {!readOnly && (
+        <form onSubmit={submit} className="grid gap-3">
+          <label className="field-label">
+            Owner comment
+            <textarea
+              className="field"
+              value={body}
+              onChange={(event) => setBody(event.target.value)}
+              maxLength={5000}
+              required
+            />
+          </label>
+          <DialogFooter>
+            <Button disabled={busy}>Post as owner</Button>
+          </DialogFooter>
+        </form>
+      )}
     </FormDialog>
   );
 }
@@ -1207,15 +1218,26 @@ function ConfirmDialog({
 function locationFolder() {
   return new URLSearchParams(location.search).get("folder") ?? "";
 }
-export default function App() {
+interface OfflineLibrary {
+  logo: string;
+  read: (path: string) => unknown;
+  preview: (id: string) => string;
+  download: (id: string, revision: number) => string;
+  signOut: () => void;
+}
+export default function App({ offline }: { offline?: OfflineLibrary }) {
+  const logo = offline?.logo ?? "/bibliotheca.svg";
+
   const [auth, setAuth] = useState<"loading" | "guest" | "authenticated">(
-    "loading",
+    offline ? "authenticated" : "loading",
   );
   const [csrfToken, setCsrfToken] = useState("");
   const [artifacts, setArtifacts] = useState<Artifact[]>([]);
   const [folders, setFolders] = useState<FolderRecord[]>([]);
   const [search, setSearch] = useState("");
-  const [folderFilter, setFolderFilter] = useState(locationFolder);
+  const [folderFilter, setFolderFilter] = useState(() =>
+    offline ? "" : locationFolder(),
+  );
   const shared = folderFilter === "shared";
   const folderId = shared ? "" : folderFilter;
   const [storage, setStorage] = useState({ used: 0, limit: 1 });
@@ -1225,7 +1247,8 @@ export default function App() {
   const [copied, setCopied] = useState("");
   function navigate(id: string) {
     const url = new URL(location.href);
-    if (id) url.searchParams.set("folder", id);
+    if (offline) url.hash = id;
+    else if (id) url.searchParams.set("folder", id);
     else url.searchParams.delete("folder");
     window.history.pushState(null, "", url);
     setFolderFilter(id);
@@ -1233,12 +1256,12 @@ export default function App() {
   }
   useEffect(() => {
     const pop = () => {
-      setFolderFilter(locationFolder());
+      setFolderFilter(offline ? location.hash.slice(1) : locationFolder());
       setSearch("");
     };
     window.addEventListener("popstate", pop);
     return () => window.removeEventListener("popstate", pop);
-  }, []);
+  }, [offline]);
   useEffect(() => {
     setSelected([]);
   }, [folderFilter, search]);
@@ -1276,6 +1299,7 @@ export default function App() {
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
+    if (offline) return;
     fetch("/api/session", { credentials: "same-origin" })
       .then(async (response) => {
         if (!response.ok) throw new Error();
@@ -1284,10 +1308,15 @@ export default function App() {
         setAuth("authenticated");
       })
       .catch(() => setAuth("guest"));
-  }, []);
+  }, [offline]);
 
   const api = useCallback(
     async (path: string, options: RequestInit = {}) => {
+      if (offline) {
+        if (options.method && options.method !== "GET")
+          throw Error("The demo is read-only");
+        return offline.read(path);
+      }
       const headers = new Headers(options.headers);
       if (options.method && !["GET", "HEAD"].includes(options.method))
         headers.set("X-CSRF-Token", csrfToken);
@@ -1299,7 +1328,7 @@ export default function App() {
       if (response.status === 401) setAuth("guest");
       return parseResponse<unknown>(response);
     },
-    [csrfToken],
+    [csrfToken, offline],
   );
 
   // A mutation started before a search edit must refresh the current filters.
@@ -1356,7 +1385,7 @@ export default function App() {
   }, [refresh, folderFilter, search]);
 
   useEffect(() => {
-    if (auth !== "authenticated") return;
+    if (offline || auth !== "authenticated") return;
     const check = () => {
       if (!document.hidden) void refresh();
     };
@@ -1366,7 +1395,7 @@ export default function App() {
       clearInterval(interval);
       window.removeEventListener("focus", check);
     };
-  }, [auth, refresh]);
+  }, [auth, refresh, offline]);
   const detailGeneration = useRef(0);
   const refreshDetails = useCallback(async () => {
     if (!detailArtifact) return;
@@ -1403,6 +1432,11 @@ export default function App() {
   const openPreview = useCallback(
     async (artifact: Artifact) => {
       try {
+        if (offline) {
+          setPreviewArtifact(artifact);
+          setPreviewUrl(offline.preview(artifact.id));
+          return;
+        }
         const grant = (await api(
           `/api/artifacts/${artifact.id}/preview-grant`,
           {
@@ -1418,12 +1452,13 @@ export default function App() {
         setNotice(error instanceof Error ? error.message : "Preview failed");
       }
     },
-    [api, setPreviewArtifact, setPreviewUrl, setNotice],
+    [api, offline, setPreviewArtifact, setPreviewUrl, setNotice],
   );
 
   useEffect(() => {
     const artifactId = new URLSearchParams(window.location.search).get("view");
-    if (!artifactId || previewUrl || auth !== "authenticated") return;
+    if (offline || !artifactId || previewUrl || auth !== "authenticated")
+      return;
     void api(`/api/artifacts/${artifactId}`)
       .then((value) => openPreview((value as ArtifactDetails).artifact))
       .catch((error) =>
@@ -1431,7 +1466,7 @@ export default function App() {
           error instanceof Error ? error.message : "Artifact not found",
         ),
       );
-  }, [api, auth, openPreview, previewUrl]);
+  }, [api, auth, offline, openPreview, previewUrl]);
   async function moveArtifact(artifact: Artifact, folderId: string) {
     await api(`/api/artifacts/${artifact.id}`, {
       method: "PATCH",
@@ -1535,7 +1570,7 @@ export default function App() {
     return (
       <main className="grid min-h-screen place-items-center">
         <img
-          src="/bibliotheca.svg"
+          src={logo}
           alt="Loading Bibliotheca"
           className="size-16 motion-safe:animate-pulse"
         />
@@ -1566,7 +1601,7 @@ export default function App() {
       onDragOver={(e) => e.preventDefault()}
       onDrop={(e) => {
         e.preventDefault();
-        if (!uploadOpen && e.dataTransfer.files.length) {
+        if (!offline && !uploadOpen && e.dataTransfer.files.length) {
           setInitial(Array.from(e.dataTransfer.files).map(fileDefaults));
           setUploadOpen(true);
         }
@@ -1574,16 +1609,19 @@ export default function App() {
     >
       <header className="border-b bg-white/75 backdrop-blur">
         <div className="mx-auto flex max-w-[1500px] flex-wrap items-center gap-1 sm:gap-4 px-4 py-4">
-          <img src="/bibliotheca.svg" alt="" className="size-10 shrink-0" />
+          <img src={logo} alt="" className="size-10 shrink-0" />
           <div className="flex-1">
             <h1 className="text-lg font-semibold tracking-tight">
               Bibliotheca
             </h1>
             <p className="text-xs text-muted-foreground">
-              Private catalog and controlled sharing
+              {offline
+                ? "Read-only demo"
+                : "Private catalog and controlled sharing"}
             </p>
           </div>
           <Button
+            disabled={!!offline}
             variant="ghost"
             onClick={() => setMcpSetupOpen(true)}
             aria-label="Access settings"
@@ -1595,6 +1633,7 @@ export default function App() {
           <Button
             variant="ghost"
             onClick={async () => {
+              if (offline) return offline.signOut();
               await api("/api/logout", { method: "POST" });
               setAuth("guest");
             }}
@@ -1645,11 +1684,16 @@ export default function App() {
             >
               All shared
             </Button>
-            <Button variant="outline" onClick={() => setFoldersOpen(true)}>
+            <Button
+              disabled={!!offline}
+              variant="outline"
+              onClick={() => setFoldersOpen(true)}
+            >
               <FolderCog className="h-4 w-4" />
               Folders
             </Button>
             <Button
+              disabled={!!offline}
               onClick={() => {
                 setInitial([]);
                 setUploadOpen(true);
@@ -1767,6 +1811,7 @@ export default function App() {
                   <tr>
                     <th className="pl-3">
                       <input
+                        disabled={!!offline}
                         type="checkbox"
                         aria-label="Select all"
                         checked={checked.length === sortedArtifacts.length}
@@ -1827,6 +1872,7 @@ export default function App() {
                     <tr key={artifact.id}>
                       <td>
                         <input
+                          disabled={!!offline}
                           type="checkbox"
                           aria-label={"Select " + artifact.title}
                           checked={selected.includes(artifact.id)}
@@ -1879,6 +1925,7 @@ export default function App() {
                       </td>
                       <td>
                         <Select
+                          disabled={!!offline}
                           className="h-9 w-36"
                           value={artifact.folderId ?? ""}
                           onChange={(event) =>
@@ -1911,6 +1958,7 @@ export default function App() {
                             <Eye className="h-4 w-4" />
                           </Button>
                           <Button
+                            disabled={!!offline}
                             size="icon"
                             variant="ghost"
                             onClick={() => setRenameArtifact(artifact)}
@@ -1928,6 +1976,7 @@ export default function App() {
                             <History className="size-4" />
                           </Button>
                           <Button
+                            disabled={!!offline}
                             size="icon"
                             variant="ghost"
                             aria-label={
@@ -1948,6 +1997,7 @@ export default function App() {
                             <Copy className="size-4" />
                           </Button>
                           <Button
+                            disabled={!!offline}
                             size="icon"
                             variant="ghost"
                             onClick={() => setReplaceArtifact(artifact)}
@@ -1956,6 +2006,7 @@ export default function App() {
                             <Upload className="h-4 w-4" />
                           </Button>
                           <Button
+                            disabled={!!offline}
                             size="icon"
                             variant="ghost"
                             onClick={() => openDetails(artifact, "share")}
@@ -1980,6 +2031,7 @@ export default function App() {
                             )}
                           </Button>
                           <Button
+                            disabled={!!offline}
                             size="icon"
                             variant="ghost"
                             onClick={() =>
@@ -2009,11 +2061,7 @@ export default function App() {
               </table>
             ) : (
               <div className="grid place-items-center gap-3 px-6 py-20 text-center">
-                <img
-                  src="/bibliotheca.svg"
-                  alt=""
-                  className="size-16 opacity-25"
-                />
+                <img src={logo} alt="" className="size-16 opacity-25" />
                 <div>
                   <p className="font-medium">No artifacts found</p>
                   <p className="text-sm text-muted-foreground">
@@ -2021,7 +2069,9 @@ export default function App() {
                       ? "Active share links appear here."
                       : search
                         ? "Try another search."
-                        : "Drop files here or select Publish."}
+                        : offline
+                          ? "Choose a folder or search the library."
+                          : "Drop files here or select Publish."}
                   </p>
                 </div>
               </div>
@@ -2036,6 +2086,7 @@ export default function App() {
       />
       {historyItem && (
         <Revisions
+          download={offline?.download}
           id={historyItem.id}
           title={historyItem.title}
           api={api}
@@ -2067,13 +2118,14 @@ export default function App() {
         onDone={refresh}
       />
       <PreviewDialog
+        offline={!!offline}
         artifact={previewArtifact}
         url={previewUrl}
         onOpenChange={(value) => {
           if (!value) {
             const url = new URL(window.location.href);
             url.searchParams.delete("view");
-            window.history.replaceState(null, "", url);
+            if (!offline) window.history.replaceState(null, "", url);
             setPreviewArtifact(null);
             setPreviewUrl(null);
           }
@@ -2089,6 +2141,7 @@ export default function App() {
         confirm={setConfirmation}
       />
       <CommentsDialog
+        readOnly={!!offline}
         artifact={detailArtifact}
         details={details}
         open={detailMode === "comments"}

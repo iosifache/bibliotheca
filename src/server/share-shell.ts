@@ -1,10 +1,14 @@
-export const shareShellHtml = `<!doctype html>
+export function renderShareShell(sample?: { logo: string; data: unknown }) {
+  const script = sample
+    ? `<script type="application/json" id="offline-sample">${JSON.stringify(sample.data).replaceAll("<", "\\u003c")}</script><script>${shareShellScript}</script>`
+    : '<script src="/share-shell.js" defer></script>';
+  return `<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="referrer" content="no-referrer">
-  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="icon" type="image/svg+xml" href="${sample?.logo ?? "/favicon.svg"}">
   <title>Artifact preview</title>
   <style>
     :root{color-scheme:light;font-family:"Avenir Next","Segoe UI",sans-serif;background:#fff;color:#15171a}
@@ -25,11 +29,11 @@ export const shareShellHtml = `<!doctype html>
   <section id="status" class="status">Checking access…</section>
   <div id="artifact" class="hidden">
     <header class="topbar">
-      <div class="identity"><img src="/bibliotheca.svg" alt="Bibliotheca" width="24" height="24"><h1 id="title"></h1><span id="type" class="type"></span><span id="meta" class="meta"></span></div>
+      <div class="identity"><img src="${sample?.logo ?? "/bibliotheca.svg"}" alt="Bibliotheca" width="24" height="24"><h1 id="title"></h1><span id="type" class="type"></span><span id="meta" class="meta"></span></div>
       <nav class="toolbar" aria-label="Artifact actions">
         <a id="open" href="#" class="action" target="_blank" rel="noopener noreferrer" aria-label="Open directly"><svg viewBox="0 0 24 24" fill="none" stroke-width="2"><path d="M14 3h7v7M10 14 21 3M21 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5"/></svg><span class="action-label">Open</span></a>
         <a id="download" href="#" class="action" aria-label="Download"><svg viewBox="0 0 24 24" fill="none" stroke-width="2"><path d="M12 3v12m0 0 4-4m-4 4-4-4M4 21h16"/></svg><span class="action-label">Download</span></a>
-        <button id="commentsToggle" class="action" type="button" aria-expanded="false" aria-controls="commentsPanel"><svg viewBox="0 0 24 24" fill="none" stroke-width="2"><path d="M21 15a4 4 0 0 1-4 4H8l-5 3V7a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4z"/></svg><span class="action-label">Comments</span><span id="commentCount" class="count">0</span></button>
+        <button id="commentsToggle" aria-label="Comments" class="action" type="button" aria-expanded="false" aria-controls="commentsPanel"><svg viewBox="0 0 24 24" fill="none" stroke-width="2"><path d="M21 15a4 4 0 0 1-4 4H8l-5 3V7a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4z"/></svg><span class="action-label">Comments</span><span id="commentCount" class="count">0</span></button>
       </nav>
     </header>
     <div class="workspace">
@@ -44,12 +48,14 @@ export const shareShellHtml = `<!doctype html>
       </aside>
     </div>
   </div>
-  <script src="/share-shell.js" defer></script>
+  ${script}
 </body>
 </html>`;
+}
 
 export const shareShellScript = `(() => {
   "use strict";
+  const sample = document.getElementById("offline-sample");
   const status = document.getElementById("status");
   const artifactRoot = document.getElementById("artifact");
   const slugPath = location.pathname;
@@ -187,6 +193,10 @@ export const shareShellScript = `(() => {
       document.getElementById("downloadOnly").classList.remove("hidden");
       return;
     }
+    if(sample){
+      iframe.srcdoc=data.document;
+      return;
+    }
     if (data.previewGrants) {
       submitGrant("/preview-content", data.previewGrants.embedded, "artifact-preview");
     } else {
@@ -197,6 +207,11 @@ export const shareShellScript = `(() => {
   function configureActions(data) {
     const open = document.getElementById("open");
     const download = document.getElementById("download");
+    if(sample){
+      open.remove();
+      download.remove();
+      return;
+    }
     if (!data.previewGrants) {
       open.href = slugPath;
       download.href = slugPath + "/download";
@@ -272,6 +287,11 @@ export const shareShellScript = `(() => {
   }
 
   async function load() {
+    if(sample){
+      document.body.classList.add("admin-embedded");
+      renderArtifact(JSON.parse(sample.textContent));
+      return;
+    }
     try {
       const previewData = await exchange();
       if (previewData) {
@@ -292,3 +312,5 @@ export const shareShellScript = `(() => {
   }
   load().catch(showUnavailable);
 })();`;
+
+export const shareShellHtml = renderShareShell();

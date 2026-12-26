@@ -151,11 +151,28 @@ try {
     enter,
   );
   await enter.click();
-  const frame = sample.frameLocator("iframe");
+  const guide = sample.getByRole("button", {
+    name: "Inside a language model",
+    exact: true,
+  });
+  await expect(guide).toBeVisible();
+  await expect(sample.locator("iframe")).toHaveCount(0);
+  await sample.screenshot({ path: join(tmp, "preview.png") });
+  await shot(
+    sample,
+    "DEMO",
+    "Start in the library. Open a folder or select a guide.",
+    2.1,
+    guide,
+  );
+  await guide.click();
+  const frame = sample
+    .frameLocator('iframe[title^="Preview "]')
+    .frameLocator("#preview");
   await expect(
     frame.getByText("Context flows from left to right"),
   ).toBeVisible();
-  await sample.screenshot({ path: join(tmp, "preview.png") });
+
   await shot(
     sample,
     "DEMO",
@@ -170,7 +187,19 @@ try {
     "Future tokens disappear from the attention weights.",
     1.4,
   );
-  await sample.getByRole("button", { name: /How TLS/ }).click();
+  await sample.getByRole("button", { name: "Close", exact: true }).click();
+  const tls = sample.getByRole("button", {
+    name: "How TLS 1.3 works",
+    exact: true,
+  });
+  await shot(
+    sample,
+    "DEMO",
+    "Return to the library to open the TLS guide.",
+    1.3,
+    tls,
+  );
+  await tls.click();
   await frame.getByText("ServerHello", { exact: true }).click();
   await shot(
     sample,
