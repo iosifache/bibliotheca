@@ -1041,7 +1041,7 @@ function SettingsDialog({
           </DialogDescription>
         </DialogHeader>
         <section aria-labelledby="appearance" className="min-w-0 space-y-2">
-          <h3 id="appearance" className="font-semibold text-sm">
+          <h3 id="appearance" className="text-lg font-semibold">
             Appearance
           </h3>
           <div className="flex gap-1 rounded-lg bg-muted p-1">
@@ -1073,7 +1073,7 @@ function SettingsDialog({
           className="min-w-0 space-y-3 border-t pt-3"
         >
           <div className="flex items-center justify-between gap-2">
-            <h3 id="account" className="font-semibold text-sm">
+            <h3 id="account" className="text-lg font-semibold">
               Access &amp; account
             </h3>
             <Button
@@ -1092,43 +1092,42 @@ function SettingsDialog({
             </p>
           )}
           <fieldset disabled={readOnly} className="min-w-0 space-y-3">
-            <details className="rounded-md border p-3 text-sm">
-              <summary className="cursor-pointer font-medium">
-                Change admin password
-              </summary>
-              <form
-                className="mt-3 space-y-2"
-                onSubmit={(e) => void submit(e, "password")}
-              >
-                <Input
-                  type="password"
-                  name="current"
-                  autoComplete="current-password"
-                  required
-                  placeholder="Current password"
-                  aria-label="Current password"
-                />
-                <Input
-                  type="password"
-                  name="password"
-                  autoComplete="new-password"
-                  required
-                  minLength={12}
-                  placeholder="New password (12+ characters)"
-                  aria-label="New password"
-                />
-                <Button disabled={busy}>Save and sign out everywhere</Button>
-              </form>
-            </details>
-            <div className="space-y-1.5">
-              <p className="text-sm font-medium">MCP URL</p>
+            <form
+              className="grid gap-2"
+              onSubmit={(e) => void submit(e, "password")}
+            >
+              <h4 className="text-base font-semibold">Change admin password</h4>
+              <div className="grid gap-2 sm:grid-cols-2">
+                <label className="grid gap-1 text-sm font-medium">
+                  Current password
+                  <Input
+                    type="password"
+                    name="current"
+                    autoComplete="current-password"
+                    required
+                  />
+                </label>
+                <label className="grid gap-1 text-sm font-medium">
+                  New password
+                  <Input
+                    type="password"
+                    name="password"
+                    autoComplete="new-password"
+                    required
+                    minLength={12}
+                    placeholder="12+ characters"
+                  />
+                </label>
+              </div>
+              <Button disabled={busy}>Save and sign out everywhere</Button>
+            </form>
+            <div className="space-y-1.5 border-t pt-3">
+              <h4 className="text-base font-semibold">MCP</h4>
+              <label htmlFor="mcp-url" className="block text-sm font-medium">
+                MCP URL
+              </label>
               <div className="flex min-w-0 gap-2">
-                <Input
-                  readOnly
-                  value={url}
-                  aria-label="MCP URL"
-                  className="min-w-0"
-                />
+                <Input readOnly value={url} id="mcp-url" className="min-w-0" />
                 <Button
                   size="icon"
                   variant="outline"
@@ -1140,7 +1139,7 @@ function SettingsDialog({
               </div>
             </div>
             <div className="space-y-2 text-sm">
-              <h4 className="font-medium">Access tokens</h4>
+              <h4 className="text-base font-semibold">Access tokens</h4>
               <p className="text-xs text-muted-foreground">
                 Tokens can read and update all artifacts. Create a separate
                 token for each client.

@@ -32,7 +32,8 @@ test("changing the password invalidates both owner sessions and the old password
     await login(second);
     await owner.getByRole("button", { name: "Settings" }).click();
     const dialog = owner.getByRole("dialog");
-    await dialog.getByText("Change admin password").click();
+    await expect(dialog.getByLabel("Current password")).toBeVisible();
+    await expect(dialog.getByLabel("New password")).toBeVisible();
     await dialog.getByLabel("Current password").fill(password);
     const next = "new-owner-fixture-value";
     await dialog.getByLabel("New password").fill(next);

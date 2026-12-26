@@ -63,12 +63,22 @@ try {
     await expect(button("Revoke")).toHaveCount(2);
     for (const revoke of await button("Revoke").all())
       await expect(revoke).toBeDisabled();
-    const change = page.getByText("Change admin password");
-    await change.click();
+    await expect(page.getByLabel("Current password")).toBeVisible();
+    await expect(page.getByLabel("New password")).toBeVisible();
+    const labelSize = await page
+      .locator('label[for="mcp-url"]')
+      .evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
+    for (const name of ["Access & account", "MCP", "Access tokens"]) {
+      const heading = page.getByRole("heading", { name, exact: true });
+      expect(
+        await heading.evaluate((el) =>
+          parseFloat(getComputedStyle(el).fontSize),
+        ),
+      ).toBeGreaterThan(labelSize);
+    }
     await expect(page.getByLabel("Current password")).toBeDisabled();
     await expect(page.getByLabel("New password")).toBeDisabled();
     await expect(button("Save and sign out everywhere")).toBeDisabled();
-    await change.click();
     const choice = width === 390 ? "Light" : "Dark";
     await button(choice).click();
     await expect(page.locator("html")).toHaveCSS(
