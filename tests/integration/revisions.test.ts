@@ -46,3 +46,41 @@ it("keeps history owner-only, checks CSRF on restore and accounts for all stored
     id: artifact.id,
   });
 });
+
+it("previews each revision in its own format and leaves history untouched on empty replacement", async () => {
+  const { admin, csrfToken, createHtml } = await setupApplication();
+  const headers = {
+    Host: adminHost,
+    Origin: adminOrigin,
+    "X-CSRF-Token": csrfToken,
+  };
+  const { id } = await createHtml("History", "history", "<p>Before</p>");
+  const base = "/api/artifacts/" + id;
+  await admin
+    .post(base + "/replace")
+    .set(headers)
+    .attach("file", Buffer.from("# After"), "after.md")
+    .expect(200);
+  await admin
+    .post(base + "/replace")
+    .set(headers)
+    .field("title", "Missing file")
+    .expect(400);
+  const history = await admin
+    .get(base + "/revisions")
+    .set(headers)
+    .expect(200);
+  expect(history.body).toMatchObject([
+    { revision: 1, fileType: "html" },
+    { revision: 2, fileType: "markdown" },
+  ]);
+  const preview = async (n: number) =>
+    (
+      await admin
+        .get(base + "/revisions/" + n + "?preview=1")
+        .set(headers)
+        .expect(200)
+    ).body.html;
+  expect(await preview(1)).toBe("<p>Before</p>");
+  expect(await preview(2)).toContain("<h1>After</h1>");
+});

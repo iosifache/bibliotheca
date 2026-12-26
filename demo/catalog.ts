@@ -1,3 +1,4 @@
+import { htmlSearchText, markdownSearchText } from "../src/server/search";
 import { currentTheme } from "@/lib/theme";
 import { renderShareShell } from "../src/server/share-shell";
 import logo from "../src/client/public/bibliotheca.svg?inline";
@@ -90,9 +91,13 @@ const samples = catalog.map((item, index) => {
     artifact,
     revisions,
     comments,
-    search: [item.title, item.slug, item.versions.at(-1)]
-      .join(" ")
-      .toLowerCase(),
+    search: [
+      item.title,
+      item.slug,
+      (fileType === "html" ? htmlSearchText : markdownSearchText)(
+        item.versions.at(-1)!,
+      ),
+    ].map((value) => value.toLowerCase()),
   };
 });
 const storage = {
@@ -132,14 +137,14 @@ export const library = {
     if (url.pathname === "/api/folders") return { folders };
     if (url.pathname === "/api/artifacts") {
       const folder = url.searchParams.get("folder");
-      const search = url.searchParams.get("search")?.toLowerCase() ?? "";
+      const search = url.searchParams.get("search")?.trim().toLowerCase() ?? "";
       return {
         storage,
         artifacts: samples
           .filter(
             (s) =>
               (!folder || (s.item.folder ?? "unfiled") === folder) &&
-              s.search.includes(search),
+              s.search.some((value) => value.includes(search)),
           )
           .map((s) => s.artifact),
       };

@@ -9,11 +9,12 @@ Bibliotheca is a lightweight, self-hosted artifact server for HTML, Markdown, im
 **One container. One data directory.**
 
 - **Simple deployment.** Run a single Docker container or standalone executable.
-- **Local storage.** Your entire library lives in one directory on a local or mounted filesystem.
+- **Local storage.** Your entire library lives in one directory on local disk, a bind mount or a local Docker volume.
 - **No external services.** No database server, Redis, object storage or background workers to manage.
 - **Agent-friendly.** Publish and manage artifacts through the web UI, CLI or MCP.
 
 [![Build workflow](demo/assets/build.svg)](.github/workflows/build.yml)
+[![Server line coverage](demo/assets/coverage.svg)](#test-coverage)
 [![Releases](demo/assets/releases.svg)](https://github.com/iosifache/bibliotheca/releases)
 [![License](https://img.shields.io/badge/license-Apache_2.0-blue)](LICENSE)
 
@@ -55,9 +56,9 @@ The video starts in the offline demo, then switches to a live server. An agent p
 
 ## Setup
 
-Bibliotheca stores metadata in embedded SQLite and artifact files on the filesystem. With Docker, mount a volume or host directory at `/data` to keep your library across container updates. The included Compose file mounts a named volume there by default.
+Bibliotheca stores metadata in embedded SQLite and artifact files on the filesystem. With Docker, mount a volume or host directory at `/data` to keep your library across container updates. The included Compose file mounts a named volume there by default. Run one instance per data directory. SQLite uses [WAL mode](https://sqlite.org/wal.html), so avoid network filesystems such as NFS and SMB.
 
-Choose one installation method. Set a unique `ADMIN_PASSWORD` on first start. After signing in, remove it from the environment and use **Settings → Access & account** to change it.
+Choose one installation method. Set a unique `ADMIN_PASSWORD` (up to 1,024 characters) on first start. After signing in, remove it from the environment and use **Settings → Access & account** to change it.
 
 ### Standalone executable
 
@@ -313,3 +314,9 @@ Recording requires FFmpeg with H.264 and animated WebP support and uses port 329
 Send focused pull requests with regression tests. Report security concerns privately via [SECURITY.md](.github/SECURITY.md).
 
 After checks pass, pushes to `main` build downloadable archives and the GHCR `latest` image. A `vX.Y.Z` tag matching the package version on `main` publishes the versioned image and a GitHub release with archives and SHA-256 checksums.
+
+### Test coverage
+
+Run `npm run coverage` with Node.js 26. Open `dist/coverage/index.html` for uncovered lines and branches. Commit the regenerated `demo/assets/coverage.svg` if it changes.
+
+The badge measures server lines exercised by Vitest unit and integration tests, including CLI commands. Browser and offline demo tests run separately. CI verifies the badge and uploads the HTML report as **server-coverage** on [pull requests](https://github.com/iosifache/bibliotheca/actions/workflows/ci.yml) and [main builds](https://github.com/iosifache/bibliotheca/actions/workflows/build.yml).

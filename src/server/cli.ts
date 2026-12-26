@@ -125,7 +125,7 @@ export async function cli(args: string[]) {
     } else {
       const file = params.at(-1)!;
       const bytes = await readFile(file);
-      const title = values.title || parse(file).name;
+      const title = values.title || parse(file).name.slice(0, 200);
       const metadata =
         command === "replace"
           ? { id: params[0] }
@@ -137,6 +137,7 @@ export async function cli(args: string[]) {
                 title
                   .toLowerCase()
                   .replace(/[^a-z0-9]+/g, "-")
+                  .slice(0, 100)
                   .replace(/^-|-$/g, ""),
             };
       const prepared = await call(

@@ -113,6 +113,8 @@ try {
     await expect(frame.locator("output")).toHaveText("2.0");
     await close.click();
     const search = page.getByLabel("Search catalog");
+    await search.fill("querySelector");
+    await expect(llm).toHaveCount(0);
     await search.fill("TLS");
     await expect(llm).toHaveCount(0);
     if (width === 390) await tls.tap();

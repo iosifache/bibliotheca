@@ -77,3 +77,31 @@ it("issues a token once, revokes it independently and invalidates sessions on pa
   expect(application.sessions.verifyPassword("correct-password")).toBe(false);
   expect(application.sessions.verifyPassword("new-test-password")).toBe(true);
 });
+
+it("rotates the write token on session refresh and invalidates the session on logout", async () => {
+  const { admin, csrfToken } = await setupApplication();
+  const session = () => admin.get("/api/session").set("Host", adminHost);
+  const { body } = await session().expect(200);
+  expect(body.csrfToken).not.toBe(csrfToken);
+  const logout = (token: string) =>
+    admin
+      .post("/api/logout")
+      .set({ Host: adminHost, Origin: adminOrigin, "X-CSRF-Token": token });
+  await logout(csrfToken).expect(403);
+  await logout(body.csrfToken).expect(204);
+  await session().expect(401);
+});
+
+it("rejects malformed and oversized JSON without creating a folder", async () => {
+  const { admin, csrfToken } = await setupApplication();
+  const headers = {
+    Host: adminHost,
+    Origin: adminOrigin,
+    "X-CSRF-Token": csrfToken,
+  };
+  const post = (json: string) =>
+    admin.post("/api/folders").set(headers).type("json").send(json);
+  await post("{").expect(400);
+  await post(JSON.stringify({ name: "a".repeat(65536) })).expect(413);
+  await admin.get("/api/folders").set(headers).expect(200, { folders: [] });
+});

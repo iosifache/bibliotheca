@@ -223,3 +223,56 @@ it("renders Markdown without raw HTML and forces PDF to download", async () => {
   expect(pdfResponse.headers["content-type"]).toMatch(/^application\/pdf/);
   expect(pdfResponse.headers["content-disposition"]).toContain("attachment");
 });
+
+it("keeps owner downloads single-use and separate from embedded previews", async () => {
+  const { application, createHtml } = await setupApplication();
+  const file = await createHtml("Plan", "plan", "<p>Draft</p>");
+  const url = new URL(application.sharing.createPreviewGrant(file.id).url);
+  const client = request(application.app);
+  const headers = { Host: contentHost, Origin: contentOrigin };
+  const { body } = await client
+    .post(url.pathname + "/session")
+    .set(headers)
+    .send({
+      previewGrant: new URLSearchParams(url.hash.slice(1)).get("preview"),
+    })
+    .expect(200);
+  const download = (grant: string) =>
+    client
+      .post(url.pathname + "/preview-download")
+      .set(headers)
+      .type("form")
+      .send({ grant });
+  await download(body.previewGrants.embedded).expect(404);
+  await download(body.previewGrants.download)
+    .expect(200)
+    .expect("Content-Disposition", /attachment/)
+    .expect("Content-Security-Policy", /sandbox/)
+    .expect("<p>Draft</p>");
+  await download(body.previewGrants.download).expect(404);
+});
+
+it("withdraws guest download access immediately after artifact deletion", async () => {
+  const { createHtml, enableShare, exchangeShare, admin, csrfToken } =
+    await setupApplication();
+  const file = await createHtml("Notes", "notes", "<p>Notes</p>");
+  const { content, path } = await exchangeShare(
+    (await enableShare(file.id, false)).url,
+  );
+  const download = () =>
+    content.get(path + "/download").set("Host", contentHost);
+  await download()
+    .expect(200)
+    .expect("Cache-Control", /no-store/)
+    .expect("Content-Disposition", /attachment/)
+    .expect("<p>Notes</p>");
+  await admin
+    .delete("/api/artifacts/" + file.id)
+    .set({ Host: adminHost, Origin: adminOrigin, "X-CSRF-Token": csrfToken })
+    .expect(204);
+  await download().expect(404);
+  await admin
+    .get("/api/artifacts/" + file.id)
+    .set("Host", adminHost)
+    .expect(404);
+});

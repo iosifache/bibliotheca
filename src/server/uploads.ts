@@ -115,11 +115,7 @@ export class ExecutorUploadService {
 
   private privateArtifactResult(row: UploadRow) {
     if (!row.artifact_id)
-      throw new ArtifactError(
-        "upload_state_invalid",
-        "Committed upload is missing its artifact",
-        500,
-      );
+      throw new ArtifactError("artifact_not_found", "Artifact not found", 404);
     return {
       uploadId: row.id,
       status: "committed" as const,
@@ -215,7 +211,11 @@ export class ExecutorUploadService {
         );
       if (existing.state === "committed")
         return this.privateArtifactResult(existing);
-      if (existing.state === "expired")
+      if (
+        existing.state === "expired" ||
+        (existing.state !== "failed" &&
+          Date.parse(existing.expires_at) <= Date.now())
+      )
         throw new ArtifactError(
           "upload_expired",
           "Upload expired; prepare a new upload with a new idempotency key",

@@ -94,6 +94,8 @@ export function loadConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     if (value && (!value.trim() || placeholder(value)))
       throw new Error(`Replace the placeholder for ${key}`);
   }
+  if ((process.env.ADMIN_PASSWORD?.length ?? 0) > 1024)
+    throw new Error("ADMIN_PASSWORD must be at most 1024 characters");
   const base: AppConfig = {
     port,
     dataDirectory,
