@@ -132,10 +132,10 @@ export function Revisions({
             >
               Download
             </a>
-            {!download && i !== 0 && (
+            {i !== 0 && (
               <Button
                 size="sm"
-                disabled={busy}
+                disabled={busy || !!download}
                 onClick={() => void action(v.revision, true)}
               >
                 Restore

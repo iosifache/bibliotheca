@@ -38,11 +38,37 @@ try {
     await expect(llm).toBeVisible();
     await expect(tls).toBeVisible();
     await expect(reports).toBeVisible();
+    const folderColor = await reports
+      .locator("span")
+      .last()
+      .evaluate((el) => getComputedStyle(el).color);
+    await expect(reports.locator("svg").first()).toHaveCSS(
+      "stroke",
+      folderColor,
+    );
     await expect(page.locator("iframe")).toHaveCount(0);
     await expect(button("Publish")).toBeDisabled();
     await expect(button("Sign out")).toHaveCount(0);
     await button("Settings").click();
-    await expect(page.getByLabel("Token name")).toHaveCount(0);
+    await expect(page.getByLabel("Token name")).toBeDisabled();
+    await expect(page.getByLabel("MCP URL", { exact: true })).toHaveValue(
+      "https://demo.invalid/mcp",
+    );
+    await expect(button("Copy MCP URL")).toBeDisabled();
+    await expect(button("Create token")).toBeDisabled();
+    await expect(page.getByText("Editor (demo)")).toBeVisible();
+    await expect(
+      page.getByText("Review assistant (demo) · Guest feedback"),
+    ).toBeVisible();
+    await expect(button("Revoke")).toHaveCount(2);
+    for (const revoke of await button("Revoke").all())
+      await expect(revoke).toBeDisabled();
+    const change = page.getByText("Change admin password");
+    await change.click();
+    await expect(page.getByLabel("Current password")).toBeDisabled();
+    await expect(page.getByLabel("New password")).toBeDisabled();
+    await expect(button("Save and sign out everywhere")).toBeDisabled();
+    await change.click();
     const choice = width === 390 ? "Light" : "Dark";
     await button(choice).click();
     await expect(page.locator("html")).toHaveCSS(
@@ -50,6 +76,12 @@ try {
       choice.toLowerCase(),
     );
     await button("System").click();
+    await close.click();
+    await button("Folders").click();
+    await expect(button("Create")).toBeDisabled();
+    await expect(button("Rename")).toBeDisabled();
+    await expect(page.getByLabel("Move folder Reports")).toBeDisabled();
+    await expect(button("Delete folder Reports")).toBeDisabled();
     await close.click();
     await expect(page.getByLabel("Select all")).toBeDisabled();
     await expect(
@@ -96,11 +128,15 @@ try {
       .toBeGreaterThan(0);
     await shell.getByRole("button", { name: /Comments/ }).click();
     await expect(shell.getByText(/measure whether/)).toBeVisible();
-    await expect(shell.locator("form:visible")).toHaveCount(0);
+    await expect(
+      shell.getByRole("button", { name: "Post comment" }),
+    ).toBeDisabled();
+    for (const name of ["Open directly", "Download"])
+      await expect(shell.getByRole("link", { name })).toBeDisabled();
     await close.click();
     await button("Version history for Two catches, one flight").click();
     await expect(page.getByText("v2 · Current")).toBeVisible();
-    await expect(button("Restore")).toHaveCount(0);
+    await expect(button("Restore")).toBeDisabled();
     const download = page.waitForEvent("download");
     await page.getByRole("link", { name: "Download" }).last().click();
     expect((await download).suggestedFilename()).toBe("flight-16.md");
@@ -111,8 +147,9 @@ try {
     await close.click();
     await button("Comments for Two catches, one flight").click();
     await expect(page.getByText(/measure whether/)).toBeVisible();
-    await expect(page.locator("form")).toHaveCount(0);
-    await expect(button("Delete comment")).toHaveCount(0);
+    await expect(page.getByLabel("Owner comment")).toBeDisabled();
+    await expect(button("Post as owner")).toBeDisabled();
+    await expect(button("Delete comment").first()).toBeDisabled();
     await close.click();
     await button("Library").click();
     await expect(llm).toBeVisible();

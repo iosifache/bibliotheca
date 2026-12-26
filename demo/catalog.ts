@@ -121,6 +121,14 @@ export const library = {
   logo,
   read(path: string) {
     const url = new URL(path, "https://demo.invalid");
+    if (url.pathname === "/api/mcp-configuration") {
+      return {
+        tokens: [
+          { id: "editor", name: "Editor (demo)", feedback: 0 },
+          { id: "reviewer", name: "Review assistant (demo)", feedback: 1 },
+        ],
+      };
+    }
     if (url.pathname === "/api/folders") return { folders };
     if (url.pathname === "/api/artifacts") {
       const folder = url.searchParams.get("folder");

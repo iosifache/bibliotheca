@@ -14,6 +14,7 @@ export function renderShareShell(sample?: { logo: string; data: unknown }) {
     :root{color-scheme:light;font-family:"Avenir Next","Segoe UI",sans-serif;background:#fff;color:#15171a}
     *{box-sizing:border-box}html,body{width:100%;height:100%;margin:0;overflow:hidden}button,a{font:inherit}.hidden{display:none!important}
     .status{display:grid;min-height:100%;place-items:center;padding:24px;background:#f4f4f1;color:#61656b;font-size:.92rem}
+    .action[aria-disabled=true],.comment-form :disabled{opacity:.5;cursor:not-allowed}
     #artifact{height:100%}.topbar{height:48px;display:flex;align-items:center;gap:16px;padding:0 10px 0 16px;border-bottom:1px solid #d4d4d4;background:#f5f5f5;color:#171717}.admin-embedded .topbar{padding-right:54px}
     .identity{display:flex;min-width:0;align-items:center;gap:10px}.identity h1{overflow:hidden;margin:0;font-size:.88rem;font-weight:650;letter-spacing:-.01em;text-overflow:ellipsis;white-space:nowrap}.type{flex:none;border:1px solid #c7c7c7;border-radius:4px;padding:2px 5px;background:#fff;color:#525252;font:600 .6rem/1.2 ui-monospace,SFMono-Regular,monospace;letter-spacing:.08em;text-transform:uppercase}.meta{display:none;color:#737373;font-size:.72rem;white-space:nowrap}
     .toolbar{display:flex;flex:none;align-items:center;gap:4px;margin-left:auto}.action{display:inline-flex;height:32px;align-items:center;gap:7px;border:0;border-radius:5px;padding:0 9px;background:transparent;color:#404040;text-decoration:none;cursor:pointer;transition:background .14s,color .14s}.action:hover,.action:focus-visible{background:#e5e5e5;color:#171717;outline:none}.action svg{width:15px;height:15px;stroke:currentColor}.count{min-width:18px;border-radius:9px;padding:1px 5px;background:#d4d4d4;color:#262626;font:600 .66rem/1.35 ui-monospace,SFMono-Regular,monospace;text-align:center}
@@ -217,8 +218,11 @@ export const shareShellScript = `(() => {
     const open = document.getElementById("open");
     const download = document.getElementById("download");
     if(sample){
-      open.remove();
-      download.remove();
+      for (const link of [open, download]) {
+        link.removeAttribute("href");
+        link.setAttribute("role", "link");
+        link.setAttribute("aria-disabled", "true");
+      }
       return;
     }
     if (!data.previewGrants) {
@@ -272,6 +276,11 @@ export const shareShellScript = `(() => {
       });
     }
     const form = document.getElementById("commentForm");
+    if (sample) {
+      for (const control of form.elements) control.disabled = true;
+      form.classList.remove("hidden");
+      return;
+    }
     if (!data.canComment) return;
     form.classList.remove("hidden");
     form.addEventListener("submit", async (event) => {

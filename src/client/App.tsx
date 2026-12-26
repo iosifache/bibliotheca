@@ -716,30 +716,28 @@ function CommentsDialog({
                     : ""}{" "}
                   · {new Date(comment.createdAt).toLocaleString()}
                 </span>
-                {!readOnly && (
-                  <Button
-                    size="icon"
-                    variant="ghost"
-                    aria-label="Delete comment"
-                    onClick={() =>
-                      confirm({
-                        title: "Delete comment?",
-                        description:
-                          "This comment will be permanently removed.",
-                        actionLabel: "Delete",
-                        destructive: true,
-                        run: async () => {
-                          await api(`/api/comments/${comment.id}`, {
-                            method: "DELETE",
-                          });
-                          await refreshDetails();
-                        },
-                      })
-                    }
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </Button>
-                )}
+                <Button
+                  disabled={readOnly}
+                  size="icon"
+                  variant="ghost"
+                  aria-label="Delete comment"
+                  onClick={() =>
+                    confirm({
+                      title: "Delete comment?",
+                      description: "This comment will be permanently removed.",
+                      actionLabel: "Delete",
+                      destructive: true,
+                      run: async () => {
+                        await api(`/api/comments/${comment.id}`, {
+                          method: "DELETE",
+                        });
+                        await refreshDetails();
+                      },
+                    })
+                  }
+                >
+                  <Trash2 className="h-4 w-4" />
+                </Button>
               </div>
               {comment.annotation && (
                 <blockquote className="mb-2 border-l-2 border-neutral-500 bg-neutral-100 px-3 py-2 text-xs text-neutral-900">
@@ -758,28 +756,28 @@ function CommentsDialog({
           <p className="text-sm text-muted-foreground">No comments yet.</p>
         )}
       </div>
-      {!readOnly && (
-        <form onSubmit={submit} className="grid gap-3">
-          <label className="field-label">
-            Owner comment
-            <textarea
-              className="field"
-              value={body}
-              onChange={(event) => setBody(event.target.value)}
-              maxLength={5000}
-              required
-            />
-          </label>
-          <DialogFooter>
-            <Button disabled={busy}>Post as owner</Button>
-          </DialogFooter>
-        </form>
-      )}
+      <form onSubmit={submit} className="grid gap-3">
+        <label className="field-label">
+          Owner comment
+          <textarea
+            className="field"
+            disabled={readOnly}
+            value={body}
+            onChange={(event) => setBody(event.target.value)}
+            maxLength={5000}
+            required
+          />
+        </label>
+        <DialogFooter>
+          <Button disabled={busy || readOnly}>Post as owner</Button>
+        </DialogFooter>
+      </form>
     </FormDialog>
   );
 }
 
 function FoldersDialog({
+  readOnly,
   folderId,
   open,
   onOpenChange,
@@ -788,6 +786,7 @@ function FoldersDialog({
   refresh,
   confirm,
 }: {
+  readOnly: boolean;
   open: boolean;
   onOpenChange: (value: boolean) => void;
   folderId: string;
@@ -843,13 +842,14 @@ function FoldersDialog({
         className="flex gap-2"
       >
         <Input
+          disabled={readOnly}
           value={name}
           onChange={(event) => setName(event.target.value)}
           placeholder="New folder name"
           maxLength={100}
           required
         />
-        <Button>Create</Button>
+        <Button disabled={readOnly}>Create</Button>
       </form>
       <div className="grid gap-2">
         {folders
@@ -870,6 +870,7 @@ function FoldersDialog({
                 </div>
               </div>
               <Select
+                disabled={readOnly}
                 className="max-w-36"
                 aria-label={"Move folder " + folder.name}
                 value={folder.parentId ?? ""}
@@ -891,6 +892,7 @@ function FoldersDialog({
                   ))}
               </Select>
               <Button
+                disabled={readOnly}
                 size="sm"
                 variant="outline"
                 onClick={() => void rename(folder).catch(report)}
@@ -898,6 +900,7 @@ function FoldersDialog({
                 Rename
               </Button>
               <Button
+                disabled={readOnly}
                 size="icon"
                 variant="ghost"
                 aria-label={`Delete folder ${folder.name}`}
@@ -957,8 +960,8 @@ function SettingsDialog({
   useEffect(() => {
     setConfiguration(null);
     setError("");
-    if (open && !readOnly) void refresh().catch((e) => setError(e.message));
-  }, [open, refresh, readOnly]);
+    if (open) void refresh().catch((e) => setError(e.message));
+  }, [open, refresh]);
   async function submit(
     event: FormEvent<HTMLFormElement>,
     action: "tokens" | "password",
@@ -1003,8 +1006,11 @@ function SettingsDialog({
       setError((e as Error).message);
     }
   }
-  const url =
-    typeof window === "undefined" ? "/mcp" : `${window.location.origin}/mcp`;
+  const url = readOnly
+    ? "https://demo.invalid/mcp"
+    : typeof window === "undefined"
+      ? "/mcp"
+      : `${window.location.origin}/mcp`;
   const agentConfiguration = configuration
     ? JSON.stringify(
         {
@@ -1085,148 +1091,141 @@ function SettingsDialog({
               {error}
             </p>
           )}
-          {readOnly ? (
-            <p className="text-sm text-muted-foreground">
-              Password and token management are unavailable in this read-only
-              demo.
-            </p>
-          ) : (
-            <>
-              <details className="rounded-md border p-3 text-sm">
-                <summary className="cursor-pointer font-medium">
-                  Change admin password
-                </summary>
-                <form
-                  className="mt-3 space-y-2"
-                  onSubmit={(e) => void submit(e, "password")}
+          <fieldset disabled={readOnly} className="min-w-0 space-y-3">
+            <details className="rounded-md border p-3 text-sm">
+              <summary className="cursor-pointer font-medium">
+                Change admin password
+              </summary>
+              <form
+                className="mt-3 space-y-2"
+                onSubmit={(e) => void submit(e, "password")}
+              >
+                <Input
+                  type="password"
+                  name="current"
+                  autoComplete="current-password"
+                  required
+                  placeholder="Current password"
+                  aria-label="Current password"
+                />
+                <Input
+                  type="password"
+                  name="password"
+                  autoComplete="new-password"
+                  required
+                  minLength={12}
+                  placeholder="New password (12+ characters)"
+                  aria-label="New password"
+                />
+                <Button disabled={busy}>Save and sign out everywhere</Button>
+              </form>
+            </details>
+            <div className="space-y-1.5">
+              <p className="text-sm font-medium">MCP URL</p>
+              <div className="flex min-w-0 gap-2">
+                <Input
+                  readOnly
+                  value={url}
+                  aria-label="MCP URL"
+                  className="min-w-0"
+                />
+                <Button
+                  size="icon"
+                  variant="outline"
+                  onClick={() => void copy(url)}
+                  aria-label="Copy MCP URL"
                 >
-                  <Input
-                    type="password"
-                    name="current"
-                    autoComplete="current-password"
-                    required
-                    placeholder="Current password"
-                    aria-label="Current password"
-                  />
-                  <Input
-                    type="password"
-                    name="password"
-                    autoComplete="new-password"
-                    required
-                    minLength={12}
-                    placeholder="New password (12+ characters)"
-                    aria-label="New password"
-                  />
-                  <Button disabled={busy}>Save and sign out everywhere</Button>
-                </form>
-              </details>
-              <div className="space-y-1.5">
-                <p className="text-sm font-medium">MCP URL</p>
-                <div className="flex min-w-0 gap-2">
-                  <Input
-                    readOnly
-                    value={url}
-                    aria-label="MCP URL"
-                    className="min-w-0"
-                  />
+                  <Copy className="h-4 w-4" />
+                </Button>
+              </div>
+            </div>
+            <div className="space-y-2 text-sm">
+              <h4 className="font-medium">Access tokens</h4>
+              <p className="text-xs text-muted-foreground">
+                Tokens can read and update all artifacts. Create a separate
+                token for each client.
+              </p>
+              {tokens.map((t) => (
+                <div
+                  key={t.id}
+                  className="flex items-center justify-between gap-2"
+                >
+                  <span className="truncate">
+                    {t.name}
+                    {t.feedback ? " · Guest feedback" : ""}
+                  </span>
                   <Button
-                    size="icon"
                     variant="outline"
-                    onClick={() => void copy(url)}
-                    aria-label="Copy MCP URL"
+                    size="sm"
+                    onClick={() => void revoke(t.id)}
                   >
-                    <Copy className="h-4 w-4" />
+                    Revoke
                   </Button>
                 </div>
-              </div>
-              <div className="space-y-2 text-sm">
-                <h4 className="font-medium">Access tokens</h4>
-                <p className="text-xs text-muted-foreground">
-                  Tokens can read and update all artifacts. Create a separate
-                  token for each client.
+              ))}
+              <form
+                className="grid gap-2"
+                onSubmit={(e) => void submit(e, "tokens")}
+              >
+                <Input
+                  className="min-w-0"
+                  required
+                  maxLength={64}
+                  name="name"
+                  placeholder="Token name"
+                  aria-label="Token name"
+                />
+                <label>
+                  <input name="feedback" type="checkbox" /> Allow reading guest
+                  feedback
+                </label>
+                <Button disabled={busy}>Create token</Button>
+              </form>
+            </div>
+            {configuration && (
+              <>
+                <p className="text-sm">
+                  Copy this token now. It will only be shown once.
                 </p>
-                {tokens.map((t) => (
-                  <div
-                    key={t.id}
-                    className="flex items-center justify-between gap-2"
-                  >
-                    <span className="truncate">
-                      {t.name}
-                      {t.feedback ? " · Guest feedback" : ""}
-                    </span>
+                <div className="space-y-1.5">
+                  <p className="text-sm font-medium">Bearer credential</p>
+                  <div className="flex min-w-0 gap-2">
+                    <Input
+                      readOnly
+                      value={configuration.bearerToken}
+                      aria-label="MCP bearer credential"
+                      className="min-w-0 font-mono text-xs"
+                    />
                     <Button
+                      size="icon"
                       variant="outline"
-                      size="sm"
-                      onClick={() => void revoke(t.id)}
+                      onClick={() => void copy(configuration.bearerToken)}
+                      aria-label="Copy MCP bearer credential"
                     >
-                      Revoke
+                      <Copy className="h-4 w-4" />
                     </Button>
                   </div>
-                ))}
-                <form
-                  className="grid gap-2"
-                  onSubmit={(e) => void submit(e, "tokens")}
-                >
-                  <Input
-                    className="min-w-0"
-                    required
-                    maxLength={64}
-                    name="name"
-                    placeholder="Token name"
-                    aria-label="Token name"
-                  />
-                  <label>
-                    <input name="feedback" type="checkbox" /> Allow reading
-                    guest feedback
-                  </label>
-                  <Button disabled={busy}>Create token</Button>
-                </form>
-              </div>
-              {configuration && (
-                <>
-                  <p className="text-sm">
-                    Copy this token now. It will only be shown once.
-                  </p>
-                  <div className="space-y-1.5">
-                    <p className="text-sm font-medium">Bearer credential</p>
-                    <div className="flex min-w-0 gap-2">
-                      <Input
-                        readOnly
-                        value={configuration.bearerToken}
-                        aria-label="MCP bearer credential"
-                        className="min-w-0 font-mono text-xs"
-                      />
-                      <Button
-                        size="icon"
-                        variant="outline"
-                        onClick={() => void copy(configuration.bearerToken)}
-                        aria-label="Copy MCP bearer credential"
-                      >
-                        <Copy className="h-4 w-4" />
-                      </Button>
-                    </div>
+                </div>
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-sm font-medium">
+                      Generic agent configuration
+                    </p>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => void copy(agentConfiguration)}
+                    >
+                      <Copy className="h-4 w-4" /> Copy JSON
+                    </Button>
                   </div>
-                  <div className="space-y-1.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <p className="text-sm font-medium">
-                        Generic agent configuration
-                      </p>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => void copy(agentConfiguration)}
-                      >
-                        <Copy className="h-4 w-4" /> Copy JSON
-                      </Button>
-                    </div>
-                    <pre className="max-h-72 w-full max-w-full overflow-auto whitespace-pre-wrap break-all rounded-md border bg-neutral-950 p-4 text-xs text-neutral-100">
-                      <code>{agentConfiguration}</code>
-                    </pre>
-                  </div>
-                </>
-              )}
-            </>
-          )}
+                  <pre className="max-h-72 w-full max-w-full overflow-auto whitespace-pre-wrap break-all rounded-md border bg-neutral-950 p-4 text-xs text-neutral-100">
+                    <code>{agentConfiguration}</code>
+                  </pre>
+                </div>
+              </>
+            )}
+          </fieldset>
         </section>
       </DialogContent>
     </Dialog>
@@ -1748,7 +1747,6 @@ export default function App({ offline }: { offline?: OfflineLibrary }) {
             </Button>
             <Button
               size="sm"
-              disabled={!!offline}
               variant="outline"
               onClick={() => setFoldersOpen(true)}
             >
@@ -1878,7 +1876,7 @@ export default function App({ offline }: { offline?: OfflineLibrary }) {
                     className="group flex w-full items-center gap-2.5 px-4 py-2 text-sm hover:bg-muted/60 focus-visible:bg-muted"
                   >
                     <Folder
-                      className="size-4 shrink-0 fill-amber-300 stroke-amber-600"
+                      className="size-4 shrink-0 fill-current/15 text-muted-foreground"
                       strokeWidth={1.5}
                     />
                     <span className="truncate font-medium">
@@ -2259,6 +2257,7 @@ export default function App({ offline }: { offline?: OfflineLibrary }) {
         confirm={setConfirmation}
       />
       <FoldersDialog
+        readOnly={!!offline}
         key={String(foldersOpen)}
         folderId={folderId}
         open={foldersOpen}
