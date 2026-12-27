@@ -114,7 +114,7 @@ export const shareShellScript = `(() => {
     document.getElementById("annotationBody").focus();
   });
 
-  function submitGrant(endpoint, grant, target) {
+  function submitGrant(endpoint, grant, target, field = "grant") {
     const form = document.createElement("form");
     form.method = "POST";
     form.action = slugPath + endpoint;
@@ -122,7 +122,7 @@ export const shareShellScript = `(() => {
     form.hidden = true;
     const input = document.createElement("input");
     input.type = "hidden";
-    input.name = "grant";
+    input.name = field;
     input.value = grant;
     form.append(input);
     document.body.append(form);
@@ -218,6 +218,9 @@ export const shareShellScript = `(() => {
     if (data.previewGrants) {
       const mode = theme === "light" || theme === "dark" ? "?theme=" + theme : "";
       submitGrant("/preview-content" + mode, data.previewGrants.embedded, "artifact-preview");
+    } else if (!window.isSecureContext && location.protocol === "http:") {
+      // A plain HTTP iframe GET lacks Fetch Metadata and looks like a direct visit.
+      submitGrant("/preview-content", data.csrfToken, "artifact-preview", "csrfToken");
     } else {
       iframe.src = slugPath + "/content";
     }
