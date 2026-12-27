@@ -327,7 +327,9 @@ Recording requires FFmpeg with H.264 and animated WebP support and uses port 329
 
 Send focused pull requests with regression tests. Report security concerns privately via [SECURITY.md](.github/SECURITY.md).
 
-After checks pass, pushes to `main` build downloadable archives and the GHCR `latest` image. A `vX.Y.Z` tag matching the package version on `main` publishes the versioned image and a GitHub release with archives and SHA-256 checksums.
+Wait for **Build** and **Static demo** to pass on `main`, then tag that commit with `vX.Y.Z` matching the package version. The release reuses the tested archives and tags the multi-platform image by its recorded digest, even if `latest` has moved. GitHub publishes the archives with SHA-256 checksums.
+
+If the build artifacts have expired, rerun all jobs in that commit’s **Build** workflow before retrying **Release**. Rebuilding an older commit also updates `latest`.
 
 ### Test coverage
 
