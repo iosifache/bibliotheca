@@ -20,7 +20,7 @@ test("mobile setup shows a credential once and copies usable client configuratio
   await expect(dialog.getByLabel("MCP URL", { exact: true })).toHaveValue(url);
   await expect(credential).toHaveCount(0);
   await dialog.getByLabel("Token name").fill("Desktop");
-  await dialog.getByLabel("Allow reading guest feedback").check();
+  await dialog.getByLabel("Comment access").selectOption("guest");
   await dialog.getByRole("button", { name: "Create token" }).click();
   await expect(credential).toHaveValue(/^[A-Za-z0-9_-]{43}$/);
   const secret = await credential.inputValue();

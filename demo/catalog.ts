@@ -84,6 +84,8 @@ const samples = catalog.map((item, index) => {
     authorType: i ? "owner" : "guest",
     displayName: i ? "Owner" : "Alex",
     annotation: null,
+    replyTo: null,
+    resolvedAt: null,
     createdAt: latest.createdAt,
   }));
   return {
@@ -129,8 +131,12 @@ export const library = {
     if (url.pathname === "/api/mcp-configuration") {
       return {
         tokens: [
-          { id: "editor", name: "Editor (demo)", feedback: 0 },
-          { id: "reviewer", name: "Review assistant (demo)", feedback: 1 },
+          { id: "editor", name: "Editor (demo)", commentAccess: "none" },
+          {
+            id: "reviewer",
+            name: "Review assistant (demo)",
+            commentAccess: "guest",
+          },
         ],
       };
     }

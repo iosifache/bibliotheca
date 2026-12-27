@@ -51,6 +51,7 @@ try {
     await expect(button("Sign out")).toHaveCount(0);
     await button("Settings").click();
     await expect(page.getByLabel("Token name")).toBeDisabled();
+    await expect(page.getByLabel("Comment access")).toBeDisabled();
     await expect(page.getByLabel("MCP URL", { exact: true })).toHaveValue(
       "https://demo.invalid/mcp",
     );

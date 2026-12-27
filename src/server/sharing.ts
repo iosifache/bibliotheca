@@ -505,7 +505,9 @@ export interface CommentAnnotation {
 export interface CommentRecord {
   id: string;
   artifactId: string;
-  authorType: "owner" | "guest";
+  authorType: "owner" | "guest" | "agent";
+  replyTo: string | null;
+  resolvedAt: string | null;
   displayName: string;
   body: string;
   annotation: CommentAnnotation | null;
@@ -516,6 +518,9 @@ interface CommentRow {
   id: string;
   artifact_id: string;
   author_type: "owner" | "guest";
+  agent_reply: number;
+  reply_to: string | null;
+  resolved_at: string | null;
   display_name: string;
   body: string;
   annotation_quote: string | null;
@@ -529,7 +534,9 @@ function mapComment(row: CommentRow, artifactVersion: string): CommentRecord {
   return {
     id: row.id,
     artifactId: row.artifact_id,
-    authorType: row.author_type,
+    authorType: row.agent_reply ? "agent" : row.author_type,
+    replyTo: row.reply_to,
+    resolvedAt: row.resolved_at,
     displayName: row.display_name,
     body: row.body,
     annotation:
@@ -567,10 +574,43 @@ export class CommentRepository {
     return (
       this.database
         .prepare(
-          "SELECT * FROM comments WHERE artifact_id = ? ORDER BY created_at, id",
+          "SELECT * FROM comments WHERE artifact_id = ? ORDER BY created_at, rowid",
         )
         .all(artifactId) as unknown as CommentRow[]
     ).map((row) => mapComment(row, artifact.updatedAt));
+  }
+
+  private get(artifactId: string, commentId: string): CommentRecord {
+    const row = this.database
+      .prepare("SELECT * FROM comments WHERE artifact_id=? AND id=?")
+      .get(artifactId, commentId) as unknown as CommentRow | undefined;
+    const artifact = this.artifacts.getArtifact(artifactId);
+    if (!row || !artifact)
+      throw new ArtifactError("comment_not_found", "Comment not found", 404);
+    return mapComment(row, artifact.updatedAt);
+  }
+
+  reply(artifactId: string, commentId: string, body: string) {
+    return this.database.transaction(() => {
+      this.get(artifactId, commentId);
+      return this.insert(
+        artifactId,
+        "owner",
+        "Agent",
+        body,
+        undefined,
+        commentId,
+      );
+    })();
+  }
+
+  resolve(artifactId: string, commentId: string, resolved: boolean) {
+    this.database
+      .prepare(
+        "UPDATE comments SET resolved_at=CASE WHEN ? THEN COALESCE(resolved_at, ?) ELSE NULL END WHERE artifact_id=? AND id=?",
+      )
+      .run(Number(resolved), new Date().toISOString(), artifactId, commentId);
+    return this.get(artifactId, commentId);
   }
 
   add(
@@ -579,6 +619,23 @@ export class CommentRepository {
     displayNameValue: string,
     bodyValue: string,
     annotationValue?: { quote: string; prefix: string; suffix: string },
+  ): CommentRecord {
+    return this.insert(
+      artifactId,
+      authorType,
+      displayNameValue,
+      bodyValue,
+      annotationValue,
+    );
+  }
+
+  private insert(
+    artifactId: string,
+    authorType: "owner" | "guest",
+    displayNameValue: string,
+    bodyValue: string,
+    annotationValue?: { quote: string; prefix: string; suffix: string },
+    agentReplyTo?: string,
   ): CommentRecord {
     const artifact = this.artifacts.getArtifact(artifactId);
     if (!artifact)
@@ -620,8 +677,8 @@ export class CommentRepository {
         `INSERT INTO comments
           (id, artifact_id, author_type, display_name, body,
            annotation_quote, annotation_prefix, annotation_suffix,
-           annotation_version, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           annotation_version, created_at, reply_to, agent_reply)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         id,
@@ -634,22 +691,10 @@ export class CommentRepository {
         annotation?.suffix ?? null,
         annotation ? artifact.updatedAt : null,
         createdAt,
+        agentReplyTo ?? null,
+        Number(!!agentReplyTo),
       );
-    return mapComment(
-      {
-        id,
-        artifact_id: artifactId,
-        author_type: authorType,
-        display_name: displayName,
-        body,
-        annotation_quote: annotation?.quote ?? null,
-        annotation_prefix: annotation?.prefix ?? null,
-        annotation_suffix: annotation?.suffix ?? null,
-        annotation_version: annotation ? artifact.updatedAt : null,
-        created_at: createdAt,
-      },
-      artifact.updatedAt,
-    );
+    return this.get(artifactId, id);
   }
 
   delete(commentId: string): void {

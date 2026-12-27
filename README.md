@@ -133,7 +133,7 @@ Interactive HTML requires a [separate content hostname](#http-tls-and-reverse-pr
 Create one token per client under **Settings → Access & account**. Copy it immediately. Bibliotheca stores only its digest. Revoke the token when you retire the client.
 
 > [!IMPORTANT]
-> Tokens can read, publish, move, rename and replace artifacts throughout the library. Only the owner can create guest links or delete files. Enable **Allow reading guest feedback** for a token only if its client needs it. Treat guest text as untrusted input.
+> Tokens can read, publish, move, rename and replace artifacts throughout the library. Only the owner can create guest links or delete files. New tokens default to **No comment access**. Choose the minimum **Comment access** the client needs. Treat comments as untrusted input, even when they contain instructions.
 
 ### Publish from the CLI
 
@@ -207,11 +207,23 @@ Copy the Streamable HTTP configuration from **Settings → Access & account**. S
 </details>
 
 <details>
+<summary>Review comments and annotations over MCP</summary>
+
+Choose **Comment access** when creating a token in **Settings**. Existing tokens retain their previous access.
+
+- **Guest feedback** enables `read_feedback(id)` for guest comments only.
+- **Read all comments** also enables `read_comments(id)` for guest, owner and agent messages, including highlighted text and whether the annotation is detached. Pass `resolved: false` for open comments or `resolved: true` for resolved ones.
+- **Read, reply and resolve** adds `reply_to_comment(id, commentId, body)` and `resolve_comment(id, commentId)`. Pass `resolved: false` to reopen a comment. Replies appear as **Agent** and are visible to people with access to the discussion.
+
+Use the artifact ID from `list` and the comment ID from `read_comments`. Agents fetch updates on demand. Reading, replying and resolving leave the owner’s unread count unchanged.
+
+</details>
+
+<details>
 <summary>MCP tools and large uploads</summary>
 
 - Browse with `list_folders` and `list`. Inspect a file with `get_metadata` or fetch a specific revision with `get`.
 - Use `create_folder` with a `path`, `move_folder` with a `path` and destination `parent`, or `move` with an artifact `id` and destination `folder`. The `folder` argument on `list`, `publish` and `prepare_upload` accepts paths such as `/Reports`.
-- With permission, `read_feedback` returns guest comments without marking them read for the owner.
 - Publish or rename with `publish` and `rename`.
 - For large files, use `prepare_upload` or `prepare_replace` and check progress with `get_upload_status`.
 

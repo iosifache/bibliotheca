@@ -86,7 +86,9 @@ interface FolderRecord {
 }
 interface CommentRecord {
   id: string;
-  authorType: "owner" | "guest";
+  authorType: "owner" | "guest" | "agent";
+  replyTo: string | null;
+  resolvedAt: string | null;
   displayName: string;
   body: string;
   annotation: {
@@ -682,6 +684,7 @@ function CommentsDialog({
   const [body, setBody] = useState("");
   const [busy, setBusy] = useState(false);
   if (!artifact) return null;
+  const byId = new Map(details?.comments.map((c) => [c.id, c]));
   async function submit(event: FormEvent) {
     event.preventDefault();
     setBusy(true);
@@ -715,6 +718,9 @@ function CommentsDialog({
                     ? " · unverified guest"
                     : ""}{" "}
                   · {new Date(comment.createdAt).toLocaleString()}
+                  {comment.resolvedAt && (
+                    <strong className="ml-2">Resolved</strong>
+                  )}
                 </span>
                 <Button
                   disabled={readOnly}
@@ -739,6 +745,12 @@ function CommentsDialog({
                   <Trash2 className="h-4 w-4" />
                 </Button>
               </div>
+              {comment.replyTo && (
+                <p className="mb-2 truncate border-l-2 pl-2 text-xs text-muted-foreground">
+                  In reply to {byId.get(comment.replyTo)?.displayName} ·{" "}
+                  {byId.get(comment.replyTo)?.body}
+                </p>
+              )}
               {comment.annotation && (
                 <blockquote className="mb-2 border-l-2 border-neutral-500 bg-neutral-100 px-3 py-2 text-xs text-neutral-900">
                   {comment.annotation.quote}
@@ -929,6 +941,13 @@ function FoldersDialog({
   );
 }
 
+const commentAccessLabels = {
+  none: "No comment access",
+  guest: "Guest feedback",
+  read: "Read all comments",
+  manage: "Read, reply and resolve",
+};
+
 function SettingsDialog({
   readOnly,
   signOut,
@@ -948,7 +967,11 @@ function SettingsDialog({
   );
   const [error, setError] = useState("");
   const [tokens, setTokens] = useState<
-    { id: string; name: string; feedback: number }[]
+    {
+      id: string;
+      name: string;
+      commentAccess: keyof typeof commentAccessLabels;
+    }[]
   >([]);
   const [busy, setBusy] = useState(false);
   const refresh = useCallback(async () => {
@@ -974,13 +997,7 @@ function SettingsDialog({
       const result = await api("/api/" + action, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          ...Object.fromEntries(new FormData(form)),
-          feedback:
-            action === "tokens"
-              ? new FormData(form).has("feedback")
-              : undefined,
-        }),
+        body: JSON.stringify(Object.fromEntries(new FormData(form))),
       });
       if (action === "password") {
         window.location.reload();
@@ -1151,7 +1168,8 @@ function SettingsDialog({
                 >
                   <span className="truncate">
                     {t.name}
-                    {t.feedback ? " · Guest feedback" : ""}
+                    {t.commentAccess !== "none" &&
+                      " · " + commentAccessLabels[t.commentAccess]}
                   </span>
                   <Button
                     variant="outline"
@@ -1174,10 +1192,26 @@ function SettingsDialog({
                   placeholder="Token name"
                   aria-label="Token name"
                 />
-                <label>
-                  <input name="feedback" type="checkbox" /> Allow reading guest
-                  feedback
+                <label className="grid gap-1">
+                  Comment access
+                  <Select
+                    name="commentAccess"
+                    defaultValue="none"
+                    aria-label="Comment access"
+                  >
+                    {Object.entries(commentAccessLabels).map(
+                      ([value, label]) => (
+                        <option key={value} value={value}>
+                          {label}
+                        </option>
+                      ),
+                    )}
+                  </Select>
                 </label>
+                <p className="text-xs text-muted-foreground">
+                  All comments include owner annotations. Replies are visible to
+                  anyone with access to the artifact.
+                </p>
                 <Button disabled={busy}>Create token</Button>
               </form>
             </div>

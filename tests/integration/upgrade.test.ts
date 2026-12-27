@@ -6,6 +6,13 @@ import request from "supertest";
 import { loadConfig } from "../../src/server/config.js";
 import { createApplication } from "../../src/server/app.js";
 
+const removeCommentReview = `
+    DROP INDEX comments_reply_to_idx;
+    ALTER TABLE comments DROP COLUMN reply_to;
+    ALTER TABLE comments DROP COLUMN agent_reply;
+    ALTER TABLE comments DROP COLUMN resolved_at;
+`;
+
 afterEach(() => {
   vi.unstubAllEnvs();
 });
@@ -61,6 +68,7 @@ it("upgrades an existing volume, keeps shares and comments, and imports credenti
     PRAGMA foreign_keys=OFF;
     DROP TABLE owner; DROP TABLE access_tokens;
     ALTER TABLE shares DROP COLUMN expires_at;
+    ${removeCommentReview}
     ALTER TABLE comments DROP COLUMN seen;
     CREATE TABLE old_folders(id TEXT PRIMARY KEY,name TEXT NOT NULL COLLATE NOCASE UNIQUE,created_at TEXT NOT NULL,updated_at TEXT NOT NULL);
     INSERT INTO old_folders SELECT id,name,created_at,updated_at FROM folders;
@@ -92,6 +100,26 @@ it("upgrades an existing volume, keeps shares and comments, and imports credenti
     expect(
       app.sessions.authenticateBearer("Bearer original-credential"),
     ).toBeTruthy();
+    const oldToken = app.sessions.addToken("Legacy");
+    app.database.exec(`
+      ${removeCommentReview}
+      ALTER TABLE access_tokens ADD COLUMN feedback INTEGER NOT NULL DEFAULT 0;
+      UPDATE access_tokens SET feedback=1 WHERE name='Legacy';
+      ALTER TABLE access_tokens DROP COLUMN comment_access;
+      PRAGMA user_version=7;`);
+    await app.close();
+    app = await createApplication(config);
+    expect(
+      app.sessions.commentAccess(
+        app.sessions.authenticateBearer("Bearer " + oldToken.bearerToken)!,
+      ),
+    ).toBe("guest");
+    expect(
+      app.sessions.commentAccess(
+        app.sessions.authenticateBearer("Bearer original-credential")!,
+      ),
+    ).toBe("none");
+    app.sessions.revokeToken(oldToken.id);
     app.sessions.revokeToken(String(app.sessions.listTokens()[0].id));
     app.sessions.changePassword("owner-new-password");
     await app.close();
