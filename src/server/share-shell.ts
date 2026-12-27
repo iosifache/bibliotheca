@@ -159,6 +159,7 @@ export const shareShellScript = `(() => {
       sendAnnotations();
       return;
     }
+    const byId = new Map(items.map(item => [item.id,item]));
     for (const item of items) {
       const section = document.createElement("section");
       section.className = "comment";
@@ -171,10 +172,18 @@ export const shareShellScript = `(() => {
         marker.textContent = " · unverified";
         meta.append(marker);
       }
+      if (item.resolvedAt) meta.append(" · Resolved");
       const body = document.createElement("div");
       body.className = "comment-body";
       body.textContent = item.body;
       section.append(meta);
+      const parent = byId.get(item.replyTo);
+      if (parent) {
+        const context = document.createElement("blockquote");
+        context.className = "annotation-reference";
+        context.textContent = "In reply to " + parent.displayName + " · " + parent.body.slice(0, 120);
+        section.append(context);
+      }
       if (item.annotation) {
         const reference = document.createElement("blockquote");
         reference.className = "annotation-reference";

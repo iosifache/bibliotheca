@@ -14,6 +14,7 @@ import {
 } from "./artifacts.js";
 import {
   AdminSessionService,
+  commentAccessLevels,
   FixedWindowRateLimiter,
   type AdminSession,
 } from "./auth.js";
@@ -211,16 +212,25 @@ export function createAdminApi(
 
   router.use(express.json({ limit: "64kb", strict: true }));
   router.post("/tokens", (request, response) => {
-    const { name, feedback } = parse(
+    const { name, feedback, commentAccess } = parse(
       z
         .object({
           name: z.string().trim().min(1).max(64),
           feedback: z.boolean().optional(),
+          commentAccess: z.enum(commentAccessLevels).optional(),
         })
         .strict(),
       request.body,
     );
-    response.status(201).json(sessions.addToken(name, undefined, feedback));
+    response
+      .status(201)
+      .json(
+        sessions.addToken(
+          name,
+          undefined,
+          commentAccess ?? (feedback ? "guest" : "none"),
+        ),
+      );
   });
   router.delete("/tokens/:id", (request, response) => {
     sessions.revokeToken(request.params.id);

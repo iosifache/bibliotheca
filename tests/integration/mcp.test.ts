@@ -489,7 +489,7 @@ describe("MCP Streamable HTTP", () => {
 });
 it("navigates and moves by path, and exposes only guest feedback with explicit consent", async () => {
   const client = await connectClient();
-  const secret = application.sessions.addToken("Reviewer", undefined, true);
+  const secret = application.sessions.addToken("Reviewer", undefined, "guest");
   const reviewer = await connectClient(secret.bearerToken);
   try {
     async function call(name: string, args: Record<string, unknown>) {
@@ -530,5 +530,107 @@ it("navigates and moves by path, and exposes only guest feedback with explicit c
   } finally {
     await client.close();
     await reviewer.close();
+  }
+});
+
+it("scopes comment review to the token and artifact without clearing owner unread counts", async () => {
+  const create = (slug: string) =>
+    application.artifacts.createArtifact({
+      title: slug,
+      slug,
+      file: { originalName: "note.md", contents: Buffer.from("Chart") },
+    });
+  const { id } = await create("report");
+  const other = await create("other");
+  const annotation = { quote: "Chart", prefix: "", suffix: "" };
+  const note = application.comments.add(
+    id,
+    "owner",
+    "Owner",
+    "Verify",
+    annotation,
+  );
+  const guest = application.comments.add(id, "guest", "Alex", "Update this");
+  const issue = (level: "guest" | "read" | "manage") =>
+    connectClient(
+      application.sessions.addToken(level, undefined, level).bearerToken,
+    );
+  const limited = await issue("guest"),
+    reader = await issue("read"),
+    manager = await issue("manage");
+  try {
+    const read = { name: "read_comments", arguments: { id } };
+    const target = { id, commentId: guest.id };
+    const reply = {
+      name: "reply_to_comment",
+      arguments: { ...target, body: "Updated" },
+    };
+    const resolve = { name: "resolve_comment", arguments: target };
+    expect((await limited.callTool(read)).isError).toBe(true);
+    expect(responseJson(await reader.callTool(read)).comments).toMatchObject([
+      { id: note.id, annotation: { ...annotation, detached: false } },
+      guest,
+    ]);
+    for (const tool of [reply, resolve]) {
+      expect((await reader.callTool(tool)).isError).toBe(true);
+      expect(
+        (
+          await manager.callTool({
+            ...tool,
+            arguments: { ...tool.arguments, id: other.id },
+          })
+        ).isError,
+      ).toBe(true);
+    }
+    expect(
+      (
+        await manager.callTool({
+          ...reply,
+          arguments: { ...target, body: " " },
+        })
+      ).isError,
+    ).toBe(true);
+    const answer = responseJson(await manager.callTool(reply)).comment;
+    expect(answer).toMatchObject({
+      authorType: "agent",
+      replyTo: guest.id,
+      body: "Updated",
+    });
+    const closed = responseJson(await manager.callTool(resolve)).comment;
+    expect(closed).toMatchObject({
+      id: guest.id,
+      resolvedAt: expect.any(String),
+    });
+    expect(responseJson(await manager.callTool(resolve)).comment).toEqual(
+      closed,
+    );
+    const filtered = async (resolved: boolean) =>
+      responseJson(
+        await reader.callTool({ ...read, arguments: { id, resolved } }),
+      ).comments;
+    expect(await filtered(true)).toEqual([closed]);
+    expect(await filtered(false)).toEqual([note, answer]);
+    expect(
+      responseJson(
+        await limited.callTool({ name: "read_feedback", arguments: { id } }),
+      ).comments,
+    ).toEqual([closed]);
+    expect(application.artifacts.getArtifact(id)?.unread).toBe(1);
+    expect(
+      responseJson(
+        await manager.callTool({
+          ...resolve,
+          arguments: { ...target, resolved: false },
+        }),
+      ).comment,
+    ).toEqual(guest);
+    expect(await filtered(true)).toEqual([]);
+    application.comments.delete(guest.id);
+    expect(await filtered(false)).toMatchObject([
+      note,
+      { authorType: "agent", replyTo: null },
+    ]);
+  } finally {
+    await Promise.all([limited.close(), reader.close(), manager.close()]);
   }
 });
