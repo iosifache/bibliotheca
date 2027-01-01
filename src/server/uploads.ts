@@ -4,12 +4,21 @@ import path from "node:path";
 import type { Request, RequestHandler } from "express";
 import type { AppConfig } from "./config.js";
 import type { SqliteDatabase } from "./database.js";
-import { ArtifactError, type ArtifactRepository } from "./artifacts.js";
+import {
+  ArtifactError,
+  type ArtifactRepository,
+  type GitSource,
+  sourceCommit,
+  gitSource,
+  repositoryUrl,
+} from "./artifacts.js";
 
 const uploadLifetimeMilliseconds = 60 * 60 * 1000;
 const sha256Pattern = /^[a-f0-9]{64}$/;
 
 export interface PrepareUploadInput {
+  repository?: string;
+  source?: GitSource;
   title: string;
   slug: string;
   filename: string;
@@ -21,6 +30,8 @@ export interface PrepareUploadInput {
 }
 
 interface UploadRow {
+  repository: string | null;
+  source_commit: string | null;
   id: string;
   caller_id: string;
   idempotency_key: string;
@@ -141,6 +152,7 @@ export class ExecutorUploadService {
   }
 
   prepareReplacement(input: {
+    source?: GitSource;
     artifactId: string;
     filename: string;
     sizeBytes: number;
@@ -159,6 +171,7 @@ export class ExecutorUploadService {
       sha256: input.sha256,
       idempotencyKey: input.idempotencyKey,
       replaceArtifactId: artifact.id,
+      source: input.source,
     });
   }
 
@@ -181,6 +194,10 @@ export class ExecutorUploadService {
       : null;
     if (input.replaceArtifactId && !targetArtifact)
       throw new ArtifactError("artifact_not_found", "Artifact not found", 404);
+    const repository = targetArtifact
+      ? targetArtifact.repository
+      : repositoryUrl(input.repository);
+    const commit = sourceCommit(repository, input.source);
     const metadata = this.artifacts.validateCreateMetadata(
       {
         title: input.title,
@@ -196,6 +213,8 @@ export class ExecutorUploadService {
     );
     if (existing) {
       const sameMetadata =
+        existing.repository === repository &&
+        existing.source_commit === commit &&
         existing.title === metadata.title &&
         existing.slug === metadata.slug &&
         existing.filename === metadata.filename &&
@@ -238,8 +257,8 @@ export class ExecutorUploadService {
     this.database
       .prepare(
         `INSERT INTO executor_uploads
-         (id, caller_id, idempotency_key, title, slug, filename, folder_id, size_bytes, sha256, state, expires_at, created_at, updated_at, target_artifact_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?)`,
+         (id, caller_id, idempotency_key, title, slug, filename, folder_id, size_bytes, sha256, state, expires_at, created_at, updated_at, target_artifact_id, repository, source_commit)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         id,
@@ -255,6 +274,8 @@ export class ExecutorUploadService {
         now.toISOString(),
         now.toISOString(),
         input.replaceArtifactId ?? null,
+        repository,
+        commit,
       );
     return this.pendingResult(this.rowById(id)!);
   }
@@ -394,6 +415,8 @@ export class ExecutorUploadService {
             row.target_artifact_id,
             { originalName: row.filename, contents },
             {
+              source: gitSource(row.source_commit),
+              expectedRepository: row.repository,
               onCommit: (artifactId, committedAt) => {
                 const committed = this.database
                   .prepare(
@@ -409,6 +432,8 @@ export class ExecutorUploadService {
           )
         : await this.artifacts.createArtifact(
             {
+              repository: row.repository,
+              source: gitSource(row.source_commit),
               title: row.title,
               slug: row.slug,
               folderId: row.folder_id,

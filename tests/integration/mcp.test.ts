@@ -634,3 +634,76 @@ it("scopes comment review to the token and artifact without clearing owner unrea
     await Promise.all([limited.close(), reader.close(), manager.close()]);
   }
 });
+
+it("binds MCP publications, prepared uploads and replacement history to the submitted source", async () => {
+  const client = await connectClient();
+  try {
+    const repository = "https://github.com/example/project",
+      source = { commit: "a".repeat(40), dirty: false },
+      next = { commit: "b".repeat(40), dirty: false };
+    const call = (name: string, args: Record<string, unknown>) =>
+      client.callTool({ name, arguments: args });
+    const bytes = Buffer.from("report");
+    const input = {
+      title: "Report",
+      slug: "report",
+      filename: "report.md",
+      repository,
+      contentBase64: bytes.toString("base64"),
+    };
+    for (const invalid of [
+      undefined,
+      { commit: source.commit },
+      { ...source, dirty: true },
+    ]) {
+      expect(
+        (await call("publish", { ...input, source: invalid })).isError,
+      ).toBe(true);
+    }
+    const { id } = responseJson(await call("publish", { ...input, source }));
+    expect(responseJson(await call("get_metadata", { id }))).toMatchObject({
+      repository,
+      source,
+    });
+    const file = {
+      filename: input.filename,
+      sizeBytes: bytes.length,
+      sha256: createHash("sha256").update(bytes).digest("hex"),
+      idempotencyKey: "upload",
+    };
+    const args = { ...file, repository, title: "Other", slug: "other", source };
+    expect((await call("prepare_upload", args)).isError).not.toBe(true);
+    expect(
+      (await call("prepare_upload", { ...args, source: next })).isError,
+    ).toBe(true);
+    const replacement = { ...file, id, idempotencyKey: "replacement" };
+    expect(
+      (
+        await call("prepare_replace", {
+          ...replacement,
+          source: { ...next, dirty: true },
+        })
+      ).isError,
+    ).toBe(true);
+    const prepared = responseJson(
+      await call("prepare_replace", { ...replacement, source: next }),
+    );
+    const target = new URL(String(prepared.uploadUrl));
+    target.protocol = "http:";
+    const response = await fetch(target, {
+      method: "PUT",
+      body: bytes,
+      headers: {
+        Authorization: "Bearer valid-mcp-token",
+        "Content-Type": "application/octet-stream",
+      },
+    });
+    expect(response.status).toBe(201);
+    expect(responseJson(await call("get", { id, revision: 1 }))).toMatchObject({
+      artifact: { repository, source },
+      revisions: [{ source }, { source: next }],
+    });
+  } finally {
+    await client.close();
+  }
+});

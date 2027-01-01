@@ -87,6 +87,15 @@ export function serializeArtifact(artifact: ArtifactRecord) {
   };
 }
 
+// Keep repository details out of the guest and preview serializers.
+export function serializePrivateArtifact(artifact: ArtifactRecord) {
+  return {
+    ...serializeArtifact(artifact),
+    repository: artifact.repository,
+    source: artifact.source,
+  };
+}
+
 export function errorHandler(
   error: unknown,
   _request: Request,

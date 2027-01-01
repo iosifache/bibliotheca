@@ -3,6 +3,7 @@ import { currentTheme } from "@/lib/theme";
 import { renderShareShell } from "../src/server/share-shell";
 import logo from "../src/client/public/bibliotheca.svg?inline";
 import touchControls from "./touch.js?raw";
+import { architecture, architectureReport } from "./architecture";
 import { draft, question, reply } from "./review";
 import llm from "./examples/llm.html?raw";
 import tls from "./examples/tls.html?raw";
@@ -10,6 +11,15 @@ import flight from "./examples/flight-16.md?raw";
 import { renderMarkdown } from "../src/server/markdown";
 
 const catalog = [
+  {
+    slug: architecture.slug,
+    title: architecture.title,
+    folder: null,
+    format: "HTML",
+    versions: architecture.versions.map(architectureReport),
+    provenance: architecture,
+    comments: [],
+  },
   {
     slug: "llm",
     folder: null,
@@ -58,11 +68,17 @@ const samples = catalog.map((item, index) => {
     filename,
     fileType,
     sizeBytes: encoder.encode(source).length,
-    createdAt: new Date(Date.UTC(2026, 11, 22 - index, 10 + i)).toISOString(),
+    source: item.provenance?.versions[i].source ?? null,
+    createdAt:
+      item.provenance?.versions[i].createdAt ??
+      new Date(Date.UTC(2026, 11, 23 - index, 10 + i)).toISOString(),
   }));
   const latest = revisions.at(-1)!;
   const artifact = {
     id: item.slug,
+    repository: item.provenance?.repository ?? null,
+    source: latest.source,
+    revision: latest.revision,
     title: item.title,
     slug: item.slug,
     fileType,

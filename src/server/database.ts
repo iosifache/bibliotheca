@@ -205,6 +205,13 @@ const migrations = [
   ALTER TABLE comments ADD COLUMN agent_reply INTEGER NOT NULL DEFAULT 0;
   CREATE INDEX comments_reply_to_idx ON comments(reply_to);
   `,
+  `
+  ALTER TABLE artifacts ADD COLUMN repository TEXT;
+  ALTER TABLE artifacts ADD COLUMN source_commit TEXT;
+  ALTER TABLE artifact_revisions ADD COLUMN source_commit TEXT;
+  ALTER TABLE executor_uploads ADD COLUMN repository TEXT;
+  ALTER TABLE executor_uploads ADD COLUMN source_commit TEXT;
+  `,
 ];
 
 function databasePath(dataDirectory: string): string {

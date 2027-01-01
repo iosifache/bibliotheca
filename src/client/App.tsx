@@ -1,3 +1,4 @@
+import { commitUrl } from "@/lib/git";
 import { currentTheme, chooseTheme } from "@/lib/theme";
 import { Revisions } from "@/components/Revisions";
 import { UploadFields } from "@/components/UploadFields";
@@ -22,6 +23,7 @@ import {
   FilePlus2,
   Folder,
   FolderCog,
+  GitBranch,
   History,
   Settings,
   Monitor,
@@ -59,6 +61,8 @@ import {
 } from "@/components/ui/dialog";
 
 interface Artifact {
+  repository?: string | null;
+  source?: { commit: string; dirty: false } | null;
   unread: number;
   expiresAt: string | null;
   id: string;
@@ -221,6 +225,69 @@ function FormDialog({
   );
 }
 
+function GitLink({ artifact }: { artifact: Artifact }) {
+  const { repository, source } = artifact;
+  if (!repository) return null;
+  const label = source
+    ? `Git commit ${source.commit.slice(0, 12)} · ${repository}`
+    : `Git repository · ${repository} · No recorded commit`;
+  return (
+    <a
+      href={source ? commitUrl(repository, source.commit) : repository}
+      title={label}
+      aria-label={label}
+      target="_blank"
+      rel="noreferrer"
+      className="inline-flex size-6 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      <GitBranch aria-hidden="true" className="size-4" />
+    </a>
+  );
+}
+
+function GitFields({ repository }: { repository?: string }) {
+  const [url, setUrl] = useState("");
+  return (
+    <>
+      <label className="field-label">
+        Source repository
+        <Input
+          type="url"
+          placeholder="https://github.com/owner/project"
+          name="repository"
+          value={repository ?? url}
+          readOnly={!!repository}
+          onChange={(e) => setUrl(e.target.value)}
+        />
+      </label>
+      {(repository || url) && (
+        <>
+          <label className="field-label">
+            Git commit
+            <Input
+              name="commit"
+              required
+              pattern="([0-9a-fA-F]{40}|[0-9a-fA-F]{64})"
+              placeholder="Full hash captured before generation"
+            />
+          </label>
+          <label className="flex items-start gap-2 text-sm">
+            <input
+              type="checkbox"
+              className="mt-1"
+              required
+              name="dirty"
+              value="false"
+            />
+            The working tree was clean when generation started, including staged
+            and untracked files.
+          </label>
+        </>
+      )}
+    </>
+  );
+}
+
 function UploadDialog({
   initial,
   folderId,
@@ -243,13 +310,13 @@ function UploadDialog({
   const [error, setError] = useState("");
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const target = String(new FormData(event.currentTarget).get("folderId"));
+    const fields = new FormData(event.currentTarget);
     setBusy(true);
     const failures: Draft[] = [];
     const errors: string[] = [];
     for (const item of items) {
       const body = new FormData();
-      body.set("folderId", target);
+      fields.forEach((value, key) => body.set(key, value));
       body.set("title", item.title);
       body.set("slug", item.slug);
       body.set("file", item.file);
@@ -299,6 +366,17 @@ function UploadDialog({
               ))}
             </Select>
           </label>
+          <details>
+            <summary className="cursor-pointer text-sm">
+              Git source (optional)
+            </summary>
+            <div className="mt-3 grid gap-3">
+              {items.length > 1 && (
+                <p className="text-xs">Applies to all files in this upload.</p>
+              )}
+              <GitFields />
+            </div>
+          </details>
         </fieldset>
         {error && <p className="text-sm text-destructive">{error}</p>}
         <DialogFooter>
@@ -372,6 +450,7 @@ function ReplaceDialog({
             required
           />
         </label>
+        {artifact?.repository && <GitFields repository={artifact.repository} />}
         {error && <p className="text-sm text-destructive">{error}</p>}
         <DialogFooter>
           <Button
@@ -390,13 +469,15 @@ function ReplaceDialog({
   );
 }
 
-function RenameDialog({
+function EditDetailsDialog({
   artifact,
+  readOnly,
   onOpenChange,
   api,
   onDone,
 }: {
   artifact: Artifact | null;
+  readOnly: boolean;
   onOpenChange: (value: boolean) => void;
   api: (path: string, options?: RequestInit) => Promise<unknown>;
   onDone: () => Promise<void>;
@@ -405,8 +486,18 @@ function RenameDialog({
   const [error, setError] = useState("");
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!artifact) return;
+    if (!artifact || readOnly) return;
     const data = new FormData(event.currentTarget);
+    const repository = String(data.get("repository") || "").trim() || null;
+    const migrateRepository =
+      !!artifact.source && repository !== artifact.repository;
+    if (
+      migrateRepository &&
+      !window.confirm(
+        "Migrate this repository? All historical commit links will point to the new URL.",
+      )
+    )
+      return;
     setBusy(true);
     setError("");
     try {
@@ -416,13 +507,17 @@ function RenameDialog({
         body: JSON.stringify({
           title: data.get("title"),
           slug: data.get("slug"),
+          repository,
+          migrateRepository,
         }),
       });
       onOpenChange(false);
       await onDone();
     } catch (requestError) {
       setError(
-        requestError instanceof Error ? requestError.message : "Rename failed",
+        requestError instanceof Error
+          ? requestError.message
+          : "Could not save details",
       );
     } finally {
       setBusy(false);
@@ -432,29 +527,53 @@ function RenameDialog({
     <FormDialog
       open={Boolean(artifact)}
       onOpenChange={onOpenChange}
-      title={`Rename ${artifact?.title ?? "artifact"}`}
+      title="Edit details"
       description="Changing the slug changes the artifact URL. Existing content and revisions remain unchanged."
     >
       <form onSubmit={submit} className="grid gap-4">
-        <label className="field-label">
-          Title
-          <Input
-            name="title"
-            maxLength={200}
-            defaultValue={artifact?.title}
-            required
-          />
-        </label>
-        <label className="field-label">
-          Slug
-          <Input
-            name="slug"
-            maxLength={100}
-            defaultValue={artifact?.slug}
-            pattern="[a-z0-9]+(-[a-z0-9]+)*"
-            required
-          />
-        </label>
+        <fieldset disabled={readOnly} className="grid min-w-0 gap-3">
+          <legend className="mb-3 font-semibold">General</legend>
+          <label className="field-label">
+            Title
+            <Input
+              name="title"
+              maxLength={200}
+              defaultValue={artifact?.title}
+              required
+            />
+          </label>
+          <label className="field-label">
+            Slug
+            <Input
+              name="slug"
+              maxLength={100}
+              defaultValue={artifact?.slug}
+              pattern="[a-z0-9]+(-[a-z0-9]+)*"
+              required
+            />
+          </label>
+        </fieldset>
+        <fieldset
+          disabled={readOnly}
+          className="grid min-w-0 gap-2 border-t pt-3"
+        >
+          <legend className="pr-2 font-semibold">Git provenance</legend>
+          <label className="field-label">
+            Source repository
+            <Input
+              name="repository"
+              type="url"
+              required={!!artifact?.source}
+              defaultValue={artifact?.repository ?? ""}
+              placeholder="Optional repository URL"
+            />
+          </label>
+          <p className="text-xs text-muted-foreground">
+            {artifact?.source
+              ? "Only change this URL when migrating the same repository. This updates every commit link."
+              : "Link a repository to require a clean Git commit on future revisions. Earlier files keep their original metadata."}
+          </p>
+        </fieldset>
         {error && <p className="text-sm text-destructive">{error}</p>}
         <DialogFooter>
           <Button
@@ -464,7 +583,9 @@ function RenameDialog({
           >
             Cancel
           </Button>
-          <Button disabled={busy}>{busy ? "Saving…" : "Save changes"}</Button>
+          <Button disabled={busy || readOnly}>
+            {busy ? "Saving…" : "Save changes"}
+          </Button>
         </DialogFooter>
       </form>
     </FormDialog>
@@ -1390,7 +1511,7 @@ export default function App({ offline }: { offline?: OfflineLibrary }) {
   const [foldersOpen, setFoldersOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [replaceArtifact, setReplaceArtifact] = useState<Artifact | null>(null);
-  const [renameArtifact, setRenameArtifact] = useState<Artifact | null>(null);
+  const [editingArtifact, setEditingArtifact] = useState<Artifact | null>(null);
   const [previewArtifact, setPreviewArtifact] = useState<Artifact | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [detailArtifact, setDetailArtifact] = useState<Artifact | null>(null);
@@ -2006,13 +2127,16 @@ export default function App({ offline }: { offline?: OfflineLibrary }) {
                         />
                       </td>
                       <td>
-                        <button
-                          type="button"
-                          className="block text-left font-medium hover:underline"
-                          onClick={() => void openPreview(artifact)}
-                        >
-                          {artifact.title}
-                        </button>
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            className="min-w-0 text-left font-medium hover:underline"
+                            onClick={() => void openPreview(artifact)}
+                          >
+                            {artifact.title}
+                          </button>
+                          <GitLink artifact={artifact} />
+                        </div>
                         <code className="text-xs text-muted-foreground">
                           {artifact.slug}
                         </code>
@@ -2086,11 +2210,11 @@ export default function App({ offline }: { offline?: OfflineLibrary }) {
                             <Eye className="h-4 w-4" />
                           </Button>
                           <Button
-                            disabled={!!offline}
                             size="icon"
                             variant="ghost"
-                            onClick={() => setRenameArtifact(artifact)}
-                            aria-label={`Rename ${artifact.title}`}
+                            onClick={() => setEditingArtifact(artifact)}
+                            title="Edit details"
+                            aria-label={`Edit details for ${artifact.title}`}
                           >
                             <Pencil className="h-4 w-4" />
                           </Button>
@@ -2226,6 +2350,7 @@ export default function App({ offline }: { offline?: OfflineLibrary }) {
       {historyItem && (
         <Revisions
           download={offline?.download}
+          repository={historyItem.repository}
           id={historyItem.id}
           title={historyItem.title}
           api={api}
@@ -2244,9 +2369,10 @@ export default function App({ offline }: { offline?: OfflineLibrary }) {
           onDone={refresh}
         />
       )}
-      <RenameDialog
-        artifact={renameArtifact}
-        onOpenChange={(value) => !value && setRenameArtifact(null)}
+      <EditDetailsDialog
+        readOnly={!!offline}
+        artifact={editingArtifact}
+        onOpenChange={(value) => !value && setEditingArtifact(null)}
         api={api}
         onDone={refresh}
       />

@@ -3,7 +3,7 @@ import { chromium, expect } from "@playwright/test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { execFileSync, spawn } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
   mkdtemp,
   readFile,
@@ -16,6 +16,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { once } from "node:events";
+import { architecture, architectureReport } from "../demo/architecture.ts";
 import { draft, question, reply } from "../demo/review.ts";
 
 const ffmpeg = process.env.FFMPEG || "ffmpeg";
@@ -53,8 +54,8 @@ try {
       requestInit: { headers: { Authorization: "Bearer " + token } },
     }),
   );
-  async function publish(title, slug, filename, source, folder) {
-    const file = source ?? (await readFile("demo/examples/" + filename));
+  async function publish(title, slug, filename, contents, folder, provenance) {
+    const file = contents ?? (await readFile("demo/examples/" + filename));
     const result = await client.callTool({
       name: "publish",
       arguments: {
@@ -62,10 +63,12 @@ try {
         slug,
         filename,
         folder,
+        ...provenance,
         contentBase64: Buffer.from(file).toString("base64"),
       },
     });
     if (result.isError) throw Error("Publish failed for " + filename);
+    return JSON.parse(result.content[0].text).id;
   }
   await client.callTool({
     name: "create_folder",
@@ -230,9 +233,120 @@ try {
   await shot(
     owner,
     "OWNER",
-    "Back in the live library, both guides are private.",
+    "Switch to a live server with two private guides.",
     1.4,
   );
+  const [before, after] = architecture.versions;
+  const filename = architecture.slug + ".html";
+  const id = await publish(
+    architecture.title,
+    architecture.slug,
+    filename,
+    architectureReport(before),
+    undefined,
+    { repository: architecture.repository, source: before.source },
+  );
+  await btn(owner, "Refresh").click();
+  const codeRow = owner
+    .getByRole("row")
+    .filter({ hasText: architecture.title });
+  const git = codeRow.getByRole("link", { name: /Git commit/ });
+  const commitLink = (version) =>
+    architecture.repository + "/commit/" + version.source.commit;
+  await expect(git).toHaveAttribute("href", commitLink(before));
+  await shot(
+    owner,
+    "MCP",
+    "An agent publishes a report linked to its source commit.",
+    2.5,
+    git,
+  );
+  const dialog = owner.getByRole("dialog");
+  await btn(codeRow, "Edit details for " + architecture.title).click();
+  const repository = dialog.getByLabel("Source repository");
+  await expect(repository).toHaveValue(architecture.repository);
+  await shot(
+    owner,
+    "OWNER",
+    "Edit details shows the repository shared by all revisions.",
+    2.5,
+    repository,
+  );
+  await btn(dialog, "Cancel").click();
+  const architectureFrame = owner
+    .frameLocator('iframe[title="Preview Bibliotheca architecture"]')
+    .frameLocator("#preview");
+  await btn(codeRow, architecture.title).click();
+  await expect(architectureFrame.getByText(before.result)).toBeVisible();
+  await shot(
+    owner,
+    "V1",
+    "The first report explains why plain HTTP previews failed.",
+    3,
+  );
+  await btn(dialog, "Close").click();
+
+  const body = Buffer.from(architectureReport(after));
+  const prepared = await client.callTool({
+    name: "prepare_replace",
+    arguments: {
+      id,
+      filename,
+      sizeBytes: body.length,
+      sha256: createHash("sha256").update(body).digest("hex"),
+      idempotencyKey: randomUUID(),
+      source: after.source,
+    },
+  });
+  if (prepared.isError)
+    throw Error("Could not prepare the architecture revision");
+  const { uploadUrl } = JSON.parse(prepared.content[0].text);
+  if (new URL(uploadUrl).origin !== admin)
+    throw Error("Unexpected upload host");
+  const upload = await fetch(uploadUrl, {
+    method: "PUT",
+    headers: {
+      Authorization: "Bearer " + token,
+      "Content-Type": "application/octet-stream",
+    },
+    body,
+    redirect: "error",
+  });
+  if (!upload.ok) throw Error("Revision upload failed: " + upload.status);
+  await btn(owner, "Refresh").click();
+  await expect(git).toHaveAttribute("href", commitLink(after));
+  const history = btn(codeRow, "Version history for " + architecture.title);
+  await shot(
+    owner,
+    "MCP",
+    "The agent uploads a new revision with the fix’s commit hash.",
+    2.4,
+    history,
+  );
+  await history.click();
+  for (const version of architecture.versions) {
+    await expect(
+      dialog.getByRole("link", { name: version.source.commit.slice(0, 12) }),
+    ).toHaveAttribute("href", commitLink(version));
+  }
+  await shot(
+    owner,
+    "OWNER",
+    "Each revision links to the exact commit used to generate it.",
+    3,
+    dialog.getByRole("link", { name: after.source.commit.slice(0, 12) }),
+  );
+  await btn(dialog, "Close").click();
+  await btn(codeRow, architecture.title).click();
+  await expect(architectureFrame.getByText(after.result)).toBeVisible();
+  await shot(
+    owner,
+    "V2",
+    "The updated report shows how the preview now loads.",
+    3,
+  );
+  await btn(dialog, "Close").click();
+
   const report = await readFile("demo/examples/flight-16.md", "utf8");
   const title = "Two catches, one flight";
   await publish(title, "flight-16", "flight-16.md", draft(report), "/Reports");
@@ -242,7 +356,7 @@ try {
   await shot(
     owner,
     "MCP",
-    "An agent files the report in /Reports.",
+    "An agent files a flight report in /Reports.",
     1.7,
     reports,
   );
@@ -257,7 +371,6 @@ try {
     btn(row, "Share " + title),
   );
   await btn(row, "Share " + title).click();
-  const dialog = owner.getByRole("dialog");
   await dialog.getByLabel(/Allow unverified/).check();
   await dialog
     .getByLabel(/Expires at/)

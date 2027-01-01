@@ -23,11 +23,22 @@ import {
   acceptedOrigins,
   noStore,
   requireOrigin,
-  serializeArtifact,
+  serializePrivateArtifact,
 } from "./http.js";
 
 function ownerArtifact(a: ArtifactRecord) {
-  return { ...serializeArtifact(a), unread: a.unread, expiresAt: a.expiresAt };
+  return {
+    ...serializePrivateArtifact(a),
+    unread: a.unread,
+    expiresAt: a.expiresAt,
+  };
+}
+function formSource(body: Record<string, unknown>) {
+  if (body.commit === undefined && body.dirty === undefined) return undefined;
+  return {
+    commit: parse(z.string(), body.commit),
+    dirty: body.dirty !== "false",
+  };
 }
 const credentialsSchema = z
   .object({ password: z.string().min(1).max(1024) })
@@ -36,6 +47,8 @@ const artifactUpdateSchema = z
   .object({
     title: z.string().optional(),
     slug: z.string().optional(),
+    repository: z.string().nullable().optional(),
+    migrateRepository: z.boolean().optional(),
     folderId: z.string().uuid().nullable().optional(),
   })
   .strict();
@@ -301,6 +314,8 @@ export function createAdminApi(
       const artifact = await artifacts.createArtifact({
         title: String(request.body.title ?? ""),
         slug: String(request.body.slug ?? ""),
+        repository: request.body.repository || null,
+        source: formSource(request.body),
         folderId: request.body.folderId ? String(request.body.folderId) : null,
         file: {
           originalName: request.file.originalname,
@@ -363,10 +378,14 @@ export function createAdminApi(
         req.params.id,
         parse(z.coerce.number().int().positive(), req.params.revision),
       );
-      await artifacts.replaceArtifact(req.params.id, {
-        originalName: artifact.originalName,
-        contents,
-      });
+      await artifacts.replaceArtifact(
+        req.params.id,
+        {
+          originalName: artifact.originalName,
+          contents,
+        },
+        { source: artifact.source, expectedRepository: artifact.repository },
+      );
       res.status(204).end();
     },
   );
@@ -394,6 +413,10 @@ export function createAdminApi(
           originalName: request.file.originalname,
           declaredMediaType: request.file.mimetype,
           contents: request.file.buffer,
+        },
+        {
+          source: formSource(request.body),
+          expectedRepository: request.body.repository,
         },
       );
       response.json({ artifact: ownerArtifact(artifact) });

@@ -20,11 +20,11 @@ Bibliotheca is a lightweight, self-hosted artifact server for HTML, Markdown, im
 
 **[Try the live demo](https://iosifache.github.io/bibliotheca/)** · [Standalone executable](#standalone-executable) · [Docker Compose](#docker-compose) · [CLI and MCP](#cli-and-mcp)
 
-[![A guest reviews an agent-published report and sees the revision through the original link](demo/assets/demo.webp)](demo/assets/demo.mp4)
+[![An agent updates a Git-linked architecture report, then a guest reviews a flight report through the same share link](demo/assets/demo.webp)](demo/assets/demo.mp4)
 
 ## Read-only demo
 
-[Open the live demo](https://iosifache.github.io/bibliotheca/) and select **Sign in** with the prefilled password (`bibliotheca-demo`). Explore the sample library, switch themes and try the interactive guides. Editing is disabled. Refresh to start over.
+[Open the live demo](https://iosifache.github.io/bibliotheca/) and select **Sign in** with the prefilled password (`bibliotheca-demo`). Explore the sample library, switch themes and try the interactive guides. You can inspect **Edit details** without changing the samples. Refresh to start over.
 
 <details>
 <summary>Run the demo offline</summary>
@@ -40,17 +40,19 @@ Open `dist/demo/index.html` in your browser.
 
 </details>
 
+- **Bibliotheca architecture** · Open **Version history** to compare HTTP previews [before](https://github.com/iosifache/bibliotheca/commit/ebf4504b9de8c7369b57f4ac35db8aad44bf0e08) and [after](https://github.com/iosifache/bibliotheca/commit/74019229c17107574c0404f23ec20f1c42376f00) the fix. The branch icon opens the current commit. Select the pencil to inspect the repository.
 - [Inside a language model](demo/examples/llm.html) · Select a token to explore attention, then change the output temperature.
 - [How TLS 1.3 works](demo/examples/tls.html) · Follow a browser and server through a handshake.
 - [Two catches, one flight](demo/examples/flight-16.md) · Open **Reports**, then select **Version history** to compare drafts or **Comments** to read the review.
 
-The video starts in the offline demo, then switches to a live server. An agent publishes into `/Reports`, the owner shares a draft for a week, and a guest reopens the same link after a revision.
+The video starts in the read-only demo, then switches to a live server. An agent publishes both architecture revisions over MCP, each with its own [Git snapshot](#git-provenance). The flight report shows how a guest can revisit the same link after an update, with no repository required.
 
 ## Features
 
 - **Publish privately.** Drop one or more HTML, Markdown, PNG, JPEG or PDF files into the library. Review titles and slugs before publishing. If some files fail, retry just those files.
 - **Browse like a filesystem.** Start at **Library** (`/`). Open nested folders, follow breadcrumbs, or search across folders by title, slug or text. Publish into the current folder and move or delete selected artifacts together.
 - **Review changes.** Open **Version history** to preview or download earlier files. Restore creates a new revision and keeps the intervening versions. The storage meter includes history.
+- **Trace a report to its code.** Optionally [link a Git repository](#git-provenance) and open the source commit for each revision from **Version history**. Guest links keep this metadata private.
 - **Control access.** Copy a private link for your own signed-in browser, or create a guest link with optional expiration and comments. **All shared** lists active links, expiry times and unread feedback. Moving an artifact preserves its links. Replacing or restoring it changes what guests see.
 - **Read on any screen.** Choose **System**, **Light** or **Dark** in **Settings → Appearance**. Your browser remembers the choice. Guest links follow the guest’s system theme. HTML runs in a sandbox, Markdown escapes raw HTML, and PDFs are download-only. A separate content hostname enables interactive HTML and text annotations. Historical previews disable scripts.
 
@@ -230,6 +232,38 @@ Use the artifact ID from `list` and the comment ID from `read_comments`. Agents 
 Send the bytes within an hour by `PUT` to the returned same-origin URL. Include `Content-Type: application/octet-stream`, the exact content length and the preparing client's bearer header.
 
 </details>
+
+### Git provenance
+
+Choose **Git source** when publishing or **Edit details → Git provenance → Source repository** to link an existing artifact. Use the repository’s HTTP(S) web URL without credentials. Leave it blank for files unrelated to code. The branch icon beside a linked artifact’s title opens its current commit, or the repository if no commit has been recorded yet.
+
+**Capture the commit before generating the file.** From a clean checkout with Git and jq installed, save the snapshot outside the working tree. This example generates a report from the captured commit even if `HEAD` moves.
+
+```bash
+set -e
+out=$(mktemp -d)
+bibliotheca source > "$out/source.json"
+commit=$(jq -r .commit "$out/source.json")
+git log -10 --format='- %s' "$commit" > "$out/changes.md"
+bibliotheca publish "$out/changes.md" --title "Recent changes" \
+  --repository https://github.com/owner/project --source "$out/source.json"
+```
+
+Replace the example URL with your repository. For each update, capture a fresh snapshot, regenerate the file, then run `bibliotheca replace "$id" "$out/changes.md" --source "$out/source.json"`. The capture command exits with an error for staged, unstaged or untracked changes. Uploads use the saved snapshot without reading Git again.
+
+**MCP agents** can use `bibliotheca source` without a token. Pass the resulting `source` object and `repository` to `publish` or `prepare_upload`. For `prepare_replace`, check `get_metadata` before generation and send only the new `source` alongside the file metadata.
+
+```json
+{
+  "repository": "https://github.com/owner/project",
+  "source": {
+    "commit": "74019229c17107574c0404f23ec20f1c42376f00",
+    "dirty": false
+  }
+}
+```
+
+Linked uploads require a full Git hash and an explicit clean-tree declaration. Bibliotheca trusts the publisher and never contacts the repository. Restoring a revision preserves its commit. Older revisions without a commit remain downloadable but cannot be restored while linked. After the first linked upload, changing the repository requires confirming a migration that updates all historical links.
 
 ## HTTP, TLS and reverse proxies
 

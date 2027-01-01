@@ -4,7 +4,7 @@ test("renaming updates title and slug while keeping the file searchable", async 
   owner,
 }) => {
   const item = await publish(owner);
-  await item.getByRole("button", { name: /Rename/ }).click();
+  await item.getByRole("button", { name: /Edit details/ }).click();
   const dialog = owner.getByRole("dialog");
   await dialog.getByLabel("Title").fill("Research notes");
   await dialog.getByLabel("Slug").fill("research-notes");

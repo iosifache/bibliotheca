@@ -1,4 +1,5 @@
 import project from "../../package.json" with { type: "json" };
+import { execFileSync } from "node:child_process";
 import { parseArgs } from "node:util";
 import { createHash, randomUUID } from "node:crypto";
 import { basename, parse } from "node:path";
@@ -14,9 +15,10 @@ const help = `Bibliotheca ${project.version}
   move ID PATH
   move-folder PATH PARENT
   feedback ID
-  publish FILE [--folder PATH] [--title TITLE] [--slug SLUG]
+  source [DIRECTORY]
+  publish FILE [--folder PATH] [--title TITLE] [--slug SLUG] [--repository URL --source JSON_FILE]
   get ID [--revision NUMBER] [--output FILE]
-  replace ID FILE
+  replace ID FILE [--source JSON_FILE]
   version
 
 Set ADMIN_PASSWORD on first start. Client commands require BIBLIOTHECA_TOKEN.
@@ -40,6 +42,8 @@ export async function cli(args: string[]) {
       title: { type: "string" },
       slug: { type: "string" },
       output: { type: "string" },
+      repository: { type: "string" },
+      source: { type: "string" },
       revision: { type: "string" },
       folder: { type: "string" },
       search: { type: "string" },
@@ -58,6 +62,35 @@ export async function cli(args: string[]) {
     if (values["data-dir"]) process.env.DATA_DIR = values["data-dir"];
     return values.host || process.env.HOST || "127.0.0.1";
   }
+  if (command === "source" && params.length <= 1) {
+    const lines = execFileSync(
+      "git",
+      [
+        "status",
+        "--porcelain=v2",
+        "--branch",
+        "--untracked-files=all",
+        "--ignore-submodules=none",
+      ],
+      { cwd: params[0] || ".", encoding: "utf8" },
+    ).split("\n");
+    const commit = lines
+      .find((line) => line.startsWith("# branch.oid "))
+      ?.split(" ")[2];
+    if (!commit || commit === "(initial)")
+      throw Error("A Git commit is required before generation");
+    const dirty = lines.some((line) => line && !line.startsWith("# "));
+    console.log(JSON.stringify({ commit, dirty }));
+    if (dirty)
+      throw Error(
+        "Working tree is dirty. Start generation from a clean checkout.",
+      );
+    return;
+  }
+  if (values.repository !== undefined && command !== "publish")
+    throw Error("--repository applies only to publish");
+  if (values.source !== undefined && !["publish", "replace"].includes(command))
+    throw Error("--source applies only to publish and replace");
   const arity: Record<string, number> = {
     publish: 1,
     get: 1,
@@ -123,6 +156,13 @@ export async function cli(args: string[]) {
         await writeFile(values.output, bytes, { flag: "wx", mode: 0o600 });
       else process.stdout.write(bytes);
     } else {
+      let source;
+      if (values.source !== undefined) {
+        const snapshot = JSON.parse(await readFile(values.source, "utf8"));
+        if (typeof snapshot?.commit !== "string" || snapshot.dirty !== false)
+          throw Error("Use a clean source snapshot captured before generation");
+        source = { commit: snapshot.commit, dirty: false };
+      }
       const file = params.at(-1)!;
       const bytes = await readFile(file);
       const title = values.title || parse(file).name.slice(0, 200);
@@ -131,6 +171,7 @@ export async function cli(args: string[]) {
           ? { id: params[0] }
           : {
               title,
+              repository: values.repository,
               folder: values.folder,
               slug:
                 values.slug ||
@@ -144,6 +185,7 @@ export async function cli(args: string[]) {
         command === "replace" ? "prepare_replace" : "prepare_upload",
         {
           ...metadata,
+          source,
           filename: basename(file),
           sizeBytes: bytes.length,
           sha256: createHash("sha256").update(bytes).digest("hex"),

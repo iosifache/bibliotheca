@@ -6,7 +6,12 @@ import request from "supertest";
 import { loadConfig } from "../../src/server/config.js";
 import { createApplication } from "../../src/server/app.js";
 
-const removeCommentReview = `
+const removeProvenanceAndCommentReview = `
+    ALTER TABLE artifacts DROP COLUMN repository;
+    ALTER TABLE artifacts DROP COLUMN source_commit;
+    ALTER TABLE artifact_revisions DROP COLUMN source_commit;
+    ALTER TABLE executor_uploads DROP COLUMN repository;
+    ALTER TABLE executor_uploads DROP COLUMN source_commit;
     DROP INDEX comments_reply_to_idx;
     ALTER TABLE comments DROP COLUMN reply_to;
     ALTER TABLE comments DROP COLUMN agent_reply;
@@ -68,7 +73,7 @@ it("upgrades an existing volume, keeps shares and comments, and imports credenti
     PRAGMA foreign_keys=OFF;
     DROP TABLE owner; DROP TABLE access_tokens;
     ALTER TABLE shares DROP COLUMN expires_at;
-    ${removeCommentReview}
+    ${removeProvenanceAndCommentReview}
     ALTER TABLE comments DROP COLUMN seen;
     CREATE TABLE old_folders(id TEXT PRIMARY KEY,name TEXT NOT NULL COLLATE NOCASE UNIQUE,created_at TEXT NOT NULL,updated_at TEXT NOT NULL);
     INSERT INTO old_folders SELECT id,name,created_at,updated_at FROM folders;
@@ -78,7 +83,11 @@ it("upgrades an existing volume, keeps shares and comments, and imports credenti
     PRAGMA user_version=5;`);
     await app.close();
     app = await createApplication(config);
-    expect(app.artifacts.getArtifact(artifact.id)?.folderId).toBe(folder.id);
+    expect(app.artifacts.getArtifact(artifact.id)).toMatchObject({
+      folderId: folder.id,
+      repository: null,
+      source: null,
+    });
     expect(app.artifacts.folderId("/A∕B-1")).toBe("legacy1");
     expect(app.artifacts.folderId("/Folder")).toBe("legacy3");
     const guest = request.agent(app.app);
@@ -102,7 +111,7 @@ it("upgrades an existing volume, keeps shares and comments, and imports credenti
     ).toBeTruthy();
     const oldToken = app.sessions.addToken("Legacy");
     app.database.exec(`
-      ${removeCommentReview}
+      ${removeProvenanceAndCommentReview}
       ALTER TABLE access_tokens ADD COLUMN feedback INTEGER NOT NULL DEFAULT 0;
       UPDATE access_tokens SET feedback=1 WHERE name='Legacy';
       ALTER TABLE access_tokens DROP COLUMN comment_access;

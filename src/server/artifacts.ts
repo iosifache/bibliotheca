@@ -14,7 +14,14 @@ export const ARTIFACT_TYPES = [
 ] as const;
 export type ArtifactType = (typeof ARTIFACT_TYPES)[number];
 
+export interface GitSource {
+  commit: string;
+  dirty: boolean;
+}
+
 export interface ArtifactRecord {
+  repository: string | null;
+  source: GitSource | null;
   id: string;
   title: string;
   slug: string;
@@ -52,6 +59,8 @@ export interface UploadedFile {
 }
 
 export interface CreateArtifactInput {
+  repository?: string | null;
+  source?: GitSource | null;
   title: string;
   slug: string;
   folderId?: string | null;
@@ -69,6 +78,65 @@ export class ArtifactError extends Error {
   }
 }
 
+export function repositoryUrl(value: string | null | undefined) {
+  if (value == null) return null;
+  if (
+    typeof value === "string" &&
+    value.length <= 2048 &&
+    URL.canParse(value)
+  ) {
+    const url = new URL(value);
+    const path = url.pathname.replace(/\/+$/, "").replace(/\.git$/, "");
+    if (
+      ["https:", "http:"].includes(url.protocol) &&
+      !url.username &&
+      !url.password &&
+      !url.search &&
+      !url.hash &&
+      path &&
+      !path.endsWith("/")
+    )
+      return url.origin + path;
+  }
+  throw new ArtifactError(
+    "invalid_repository",
+    "Use an HTTP(S) repository URL without credentials, query or fragment",
+  );
+}
+
+export function sourceCommit(
+  repository: string | null,
+  source?: GitSource | null,
+) {
+  if (!repository && source == null) return null;
+  if (!repository)
+    throw new ArtifactError(
+      "repository_required",
+      "Provide a repository URL with the Git source",
+    );
+  if (
+    !source ||
+    typeof source.commit !== "string" ||
+    !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i.test(source.commit) ||
+    /^0+$/.test(source.commit)
+  )
+    throw new ArtifactError(
+      "commit_required",
+      "A full Git commit hash is required for this repository",
+    );
+  if (source.dirty !== false)
+    throw new ArtifactError(
+      "clean_tree_required",
+      "Confirm the working tree was clean before generation",
+    );
+  return source.commit.toLowerCase();
+}
+
+// Only explicitly clean revisions are accepted. Null denotes unknown provenance.
+export function gitSource(commit: string | null): GitSource | null {
+  return commit ? { commit, dirty: false } : null;
+}
+
 interface DetectedFile {
   fileType: ArtifactType;
   mediaType: string;
@@ -77,6 +145,8 @@ interface DetectedFile {
 }
 
 interface ArtifactRow {
+  repository: string | null;
+  source_commit: string | null;
   id: string;
   title: string;
   slug: string;
@@ -247,6 +317,8 @@ function mapArtifact(row: ArtifactRow): ArtifactRecord {
     shared: Boolean(row.shared),
     commentsEnabled: Boolean(row.comments_enabled),
     revision: row.revision,
+    repository: row.repository,
+    source: gitSource(row.source_commit),
   };
 }
 
@@ -292,7 +364,7 @@ export class ArtifactRepository {
     return `
       SELECT a.id, a.title, a.slug, a.file_type, a.media_type, a.original_name,
         a.storage_path, a.size_bytes, a.sha256, a.folder_id, a.created_at,
-        a.updated_at, a.revision, f.name AS folder_name, s.expires_at,
+        a.updated_at, a.revision, a.repository, a.source_commit, f.name AS folder_name, s.expires_at,
         (SELECT COUNT(*) FROM comments c
           WHERE c.artifact_id = a.id AND c.author_type = 'guest' AND c.seen = 0) AS unread,
         s.artifact_id IS NOT NULL AS shared,
@@ -498,6 +570,8 @@ export class ArtifactRepository {
       onCommit?: (artifactId: string, committedAt: string) => void;
     } = {},
   ): Promise<ArtifactRecord> {
+    const repository = repositoryUrl(input.repository);
+    const commit = sourceCommit(repository, input.source);
     const title = cleanTitle(input.title);
     const slug = validateSlug(input.slug);
     const detected = detectFile(input.file);
@@ -518,8 +592,8 @@ export class ArtifactRepository {
         this.database
           .prepare(
             `INSERT INTO artifacts
-            (id, title, slug, file_type, media_type, original_name, storage_path, size_bytes, sha256, search_text, folder_id, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            (id, title, slug, file_type, media_type, original_name, storage_path, size_bytes, sha256, search_text, folder_id, created_at, updated_at, repository, source_commit)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           )
           .run(
             id,
@@ -535,6 +609,8 @@ export class ArtifactRepository {
             input.folderId ?? null,
             now,
             now,
+            repository,
+            commit,
           );
         options.onCommit?.(id, now);
         this.releaseStorageReservation(reservationId);
@@ -560,12 +636,24 @@ export class ArtifactRepository {
     id: string,
     file: UploadedFile,
     options: {
+      source?: GitSource | null;
+      expectedRepository?: string | null;
       onCommit?: (artifactId: string, committedAt: string) => void;
     } = {},
   ): Promise<ArtifactRecord> {
     const current = this.getArtifact(id);
     if (!current)
       throw new ArtifactError("artifact_not_found", "Artifact not found", 404);
+    if (
+      options.expectedRepository !== undefined &&
+      current.repository !== options.expectedRepository
+    )
+      throw new ArtifactError(
+        "repository_changed",
+        "Repository changed during upload",
+        409,
+      );
+    const commit = sourceCommit(current.repository, options.source);
     const detected = detectFile(file);
     const reservationId = this.reserveStorage(file.contents.length);
     const storagePath = this.relativeStoragePath(id, detected.extension);
@@ -575,12 +663,23 @@ export class ArtifactRepository {
     try {
       finalPath = await this.stageFile(file.contents, storagePath);
       this.database.transaction(() => {
+        const latest = this.getArtifact(id);
+        if (
+          !latest ||
+          latest.repository !== current.repository ||
+          latest.revision !== current.revision
+        )
+          throw new ArtifactError(
+            "artifact_changed",
+            "Artifact changed during upload. Retry with the current metadata.",
+            409,
+          );
         const revision = current.revision;
         this.database
           .prepare(
             `INSERT INTO artifact_revisions
-           (artifact_id, revision, file_type, media_type, original_name, storage_path, size_bytes, sha256, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           (artifact_id, revision, file_type, media_type, original_name, storage_path, size_bytes, sha256, created_at, source_commit)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           )
           .run(
             id,
@@ -592,11 +691,12 @@ export class ArtifactRepository {
             current.sizeBytes,
             current.sha256,
             current.updatedAt,
+            current.source?.commit ?? null,
           );
         const result = this.database
           .prepare(
             `UPDATE artifacts SET
-            file_type = ?, media_type = ?, original_name = ?, storage_path = ?, size_bytes = ?, sha256 = ?, search_text = ?, updated_at = ?, revision = revision + 1
+            file_type = ?, media_type = ?, original_name = ?, storage_path = ?, size_bytes = ?, sha256 = ?, search_text = ?, updated_at = ?, source_commit = ?, revision = revision + 1
             WHERE id = ?`,
           )
           .run(
@@ -608,6 +708,7 @@ export class ArtifactRepository {
             sha256,
             detected.searchText,
             now,
+            commit,
             id,
           );
         if (result.changes !== 1)
@@ -643,12 +744,13 @@ export class ArtifactRepository {
       };
     const row = this.database
       .prepare(
-        `SELECT revision, file_type, media_type, original_name, storage_path, size_bytes, sha256
+        `SELECT revision, file_type, media_type, original_name, storage_path, size_bytes, sha256, source_commit
        FROM artifact_revisions WHERE artifact_id = ? AND revision = ?`,
       )
       .get(id, revision) as
       | {
           revision: number;
+          source_commit: string | null;
           file_type: ArtifactType;
           media_type: string;
           original_name: string;
@@ -667,6 +769,7 @@ export class ArtifactRepository {
       revision: row.revision,
       artifact: {
         ...current,
+        source: gitSource(row.source_commit),
         fileType: row.file_type,
         mediaType: row.media_type,
         originalName: row.original_name,
@@ -683,13 +786,17 @@ export class ArtifactRepository {
       throw new ArtifactError("artifact_not_found", "Artifact not found", 404);
     const previous = this.database
       .prepare(
-        "SELECT revision, file_type AS fileType, original_name AS filename, size_bytes AS sizeBytes, sha256, created_at AS createdAt FROM artifact_revisions WHERE artifact_id = ?",
+        "SELECT revision, file_type AS fileType, original_name AS filename, size_bytes AS sizeBytes, sha256, source_commit, created_at AS createdAt FROM artifact_revisions WHERE artifact_id = ?",
       )
       .all(id);
     return [
-      ...previous,
+      ...previous.map(({ source_commit, ...revision }) => ({
+        ...revision,
+        source: gitSource(source_commit as string | null),
+      })),
       {
         revision: current.revision,
+        source: current.source,
         filename: current.originalName,
         fileType: current.fileType,
         sizeBytes: current.sizeBytes,
@@ -734,11 +841,31 @@ export class ArtifactRepository {
 
   updateArtifact(
     id: string,
-    input: { title?: string; slug?: string; folderId?: string | null },
+    input: {
+      title?: string;
+      slug?: string;
+      folderId?: string | null;
+      repository?: string | null;
+      migrateRepository?: boolean;
+    },
   ): ArtifactRecord {
     const current = this.getArtifact(id);
     if (!current)
       throw new ArtifactError("artifact_not_found", "Artifact not found", 404);
+    const repository =
+      input.repository === undefined
+        ? current.repository
+        : repositoryUrl(input.repository);
+    if (
+      current.source &&
+      repository !== current.repository &&
+      (!repository || !input.migrateRepository)
+    )
+      throw new ArtifactError(
+        "repository_locked",
+        "Confirm repository migration to change links for all revisions",
+        409,
+      );
     const title =
       input.title === undefined ? current.title : cleanTitle(input.title);
     const slug =
@@ -751,9 +878,9 @@ export class ArtifactRepository {
       this.database
         .prepare(
           // updated_at identifies the file revision and anchors annotations.
-          "UPDATE artifacts SET title = ?, slug = ?, folder_id = ? WHERE id = ?",
+          "UPDATE artifacts SET title = ?, slug = ?, folder_id = ?, repository = ? WHERE id = ?",
         )
-        .run(title, slug, folderId, id);
+        .run(title, slug, folderId, repository, id);
     } catch (error) {
       if (constraintError(error))
         throw new ArtifactError(
