@@ -101,7 +101,7 @@ export function row(page: Page, title = report.title) {
     .getByRole("row")
     .filter({ has: page.getByText(title, { exact: true }) });
 }
-export async function upload(page: Page, options: Partial<Report> = {}) {
+export async function fillUpload(page: Page, options: Partial<Report> = {}) {
   const { title, slug, name, mimeType, buffer, folder } = {
     ...report,
     ...options,
@@ -114,7 +114,13 @@ export async function upload(page: Page, options: Partial<Report> = {}) {
   await dialog
     .getByLabel("File", { exact: true })
     .setInputFiles({ name, mimeType, buffer });
-  await dialog.getByRole("button", { name: "Publish privately" }).click();
+}
+export async function upload(page: Page, options: Partial<Report> = {}) {
+  await fillUpload(page, options);
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Publish privately" })
+    .click();
 }
 export async function publish(page: Page, options: Partial<Report> = {}) {
   await upload(page, options);

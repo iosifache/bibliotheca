@@ -1,6 +1,11 @@
 import { it, expect } from "vitest";
 import request from "supertest";
-import { setupApplication, adminHost, adminOrigin } from "./fixtures.js";
+import {
+  setupApplication,
+  adminHost,
+  adminOrigin,
+  contentHost,
+} from "./fixtures.js";
 it("keeps history owner-only, checks CSRF on restore and accounts for all stored versions", async () => {
   const { application, admin, createHtml, csrfToken } =
     await setupApplication();
@@ -83,4 +88,135 @@ it("previews each revision in its own format and leaves history untouched on emp
     ).body.html;
   expect(await preview(1)).toBe("<p>Before</p>");
   expect(await preview(2)).toContain("<h1>After</h1>");
+});
+
+it("requires a clean Git snapshot, preserves it on restore and keeps it private", async () => {
+  const { application, admin, csrfToken, enableShare, exchangeShare } =
+    await setupApplication();
+  const headers = {
+    Host: adminHost,
+    Origin: adminOrigin,
+    "X-CSRF-Token": csrfToken,
+  };
+  const repository = "https://github.com/example/reports";
+  const first = "a".repeat(40),
+    second = "b".repeat(64);
+  const publish = (url: string) =>
+    admin
+      .post("/api/artifacts")
+      .set(headers)
+      .field("title", "Report")
+      .field("slug", "report")
+      .field("repository", url);
+  for (const bad of [
+    "javascript:alert(1)",
+    "https://user:pass@example.com/repo",
+    "https://example.com/repo?token=abc",
+    "https://example.com/repo#branch",
+  ]) {
+    await publish(bad)
+      .field("commit", first)
+      .field("dirty", "false")
+      .attach("file", Buffer.from("hi"), "file.md")
+      .expect(400);
+  }
+  await publish(repository)
+    .attach("file", Buffer.from("hi"), "file.md")
+    .expect(400);
+  const {
+    body: { artifact },
+  } = await publish(repository + ".git")
+    .field("commit", first)
+    .field("dirty", "false")
+    .attach("file", Buffer.from("hello"), "file.md")
+    .expect(201);
+  expect(artifact).toMatchObject({
+    repository,
+    source: { commit: first, dirty: false },
+  });
+  const base = "/api/artifacts/" + artifact.id;
+  const replace = () => admin.post(base + "/replace").set(headers);
+  const invalidFields: Record<string, string>[] = [
+    { commit: first },
+    { commit: first, dirty: "true" },
+    { commit: "deadbeef", dirty: "false" },
+    { commit: "0".repeat(40), dirty: "false" },
+  ];
+  for (const fields of invalidFields) {
+    await replace()
+      .field(fields)
+      .attach("file", Buffer.from("bad"), "file.md")
+      .expect(400);
+  }
+  expect(application.artifacts.listArtifactRevisions(artifact.id)).toHaveLength(
+    1,
+  );
+  await replace()
+    .field("commit", second)
+    .field("dirty", "false")
+    .attach("file", Buffer.from("second"), "file.md")
+    .expect(200);
+  await admin
+    .post(base + "/revisions/1/restore")
+    .set(headers)
+    .expect(204);
+  const history = await admin
+    .get(base + "/revisions")
+    .set(headers)
+    .expect(200);
+  expect(history.body).toMatchObject(
+    [first, second, first].map((commit) => ({
+      source: { commit, dirty: false },
+    })),
+  );
+  const share = await enableShare(artifact.id, false);
+  const { content, path } = await exchangeShare(share.url);
+  const meta = await content
+    .get(path + "/meta")
+    .set("Host", contentHost)
+    .expect(200);
+  expect(meta.body.artifact).not.toHaveProperty("source");
+  expect(meta.text).not.toContain(repository);
+  const moved = "https://code.example.org/new/project";
+  for (const url of [null, moved])
+    await admin.patch(base).set(headers).send({ repository: url }).expect(409);
+  await admin
+    .patch(base)
+    .set(headers)
+    .send({ repository: moved, migrateRepository: true })
+    .expect(200);
+  expect(application.artifacts.getArtifact(artifact.id)).toMatchObject({
+    repository: moved,
+    source: { commit: first },
+  });
+});
+
+it("links existing artifacts without assigning a commit to old files or accepting stale uploads", async () => {
+  const { application, createHtml, admin, csrfToken } =
+    await setupApplication();
+  const { id } = await createHtml();
+  const file = { originalName: "report.md", contents: Buffer.from("hello") };
+  const repository = "https://example.org/team/project";
+  application.artifacts.updateArtifact(id, { repository });
+  expect(application.artifacts.getArtifact(id)?.source).toBeNull();
+  await expect(
+    application.artifacts.replaceArtifact(id, file),
+  ).rejects.toMatchObject({ code: "commit_required" });
+  await expect(
+    application.artifacts.replaceArtifact(id, file, {
+      source: { commit: "a".repeat(40), dirty: false },
+      expectedRepository: "https://example.org/other",
+    }),
+  ).rejects.toMatchObject({ code: "repository_changed" });
+  expect(application.artifacts.listArtifactRevisions(id)).toMatchObject([
+    { revision: 1, source: null },
+  ]);
+  await application.artifacts.replaceArtifact(id, file, {
+    source: { commit: "c".repeat(40), dirty: false },
+  });
+  await admin
+    .post("/api/artifacts/" + id + "/revisions/1/restore")
+    .set({ Host: adminHost, Origin: adminOrigin, "X-CSRF-Token": csrfToken })
+    .expect(400);
+  expect(application.artifacts.getArtifact(id)?.revision).toBe(2);
 });

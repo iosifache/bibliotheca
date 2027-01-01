@@ -59,6 +59,8 @@ import {
 } from "@/components/ui/dialog";
 
 interface Artifact {
+  repository?: string | null;
+  source?: { commit: string; dirty: false } | null;
   unread: number;
   expiresAt: string | null;
   id: string;
@@ -221,6 +223,49 @@ function FormDialog({
   );
 }
 
+function GitFields({ repository }: { repository?: string }) {
+  const [url, setUrl] = useState("");
+  return (
+    <>
+      <label className="field-label">
+        Source repository
+        <Input
+          type="url"
+          placeholder="https://github.com/owner/project"
+          name="repository"
+          value={repository ?? url}
+          readOnly={!!repository}
+          onChange={(e) => setUrl(e.target.value)}
+        />
+      </label>
+      {(repository || url) && (
+        <>
+          <label className="field-label">
+            Git commit
+            <Input
+              name="commit"
+              required
+              pattern="([0-9a-fA-F]{40}|[0-9a-fA-F]{64})"
+              placeholder="Full hash captured before generation"
+            />
+          </label>
+          <label className="flex items-start gap-2 text-sm">
+            <input
+              type="checkbox"
+              className="mt-1"
+              required
+              name="dirty"
+              value="false"
+            />
+            The working tree was clean when generation started, including staged
+            and untracked files.
+          </label>
+        </>
+      )}
+    </>
+  );
+}
+
 function UploadDialog({
   initial,
   folderId,
@@ -243,13 +288,13 @@ function UploadDialog({
   const [error, setError] = useState("");
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const target = String(new FormData(event.currentTarget).get("folderId"));
+    const fields = new FormData(event.currentTarget);
     setBusy(true);
     const failures: Draft[] = [];
     const errors: string[] = [];
     for (const item of items) {
       const body = new FormData();
-      body.set("folderId", target);
+      fields.forEach((value, key) => body.set(key, value));
       body.set("title", item.title);
       body.set("slug", item.slug);
       body.set("file", item.file);
@@ -299,6 +344,17 @@ function UploadDialog({
               ))}
             </Select>
           </label>
+          <details>
+            <summary className="cursor-pointer text-sm">
+              Git source (optional)
+            </summary>
+            <div className="mt-3 grid gap-3">
+              {items.length > 1 && (
+                <p className="text-xs">Applies to all files in this upload.</p>
+              )}
+              <GitFields />
+            </div>
+          </details>
         </fieldset>
         {error && <p className="text-sm text-destructive">{error}</p>}
         <DialogFooter>
@@ -372,6 +428,7 @@ function ReplaceDialog({
             required
           />
         </label>
+        {artifact?.repository && <GitFields repository={artifact.repository} />}
         {error && <p className="text-sm text-destructive">{error}</p>}
         <DialogFooter>
           <Button
@@ -407,6 +464,16 @@ function RenameDialog({
     event.preventDefault();
     if (!artifact) return;
     const data = new FormData(event.currentTarget);
+    const repository = String(data.get("repository") || "").trim() || null;
+    const migrateRepository =
+      !!artifact.source && repository !== artifact.repository;
+    if (
+      migrateRepository &&
+      !window.confirm(
+        "Migrate this repository? All historical commit links will point to the new URL.",
+      )
+    )
+      return;
     setBusy(true);
     setError("");
     try {
@@ -416,6 +483,8 @@ function RenameDialog({
         body: JSON.stringify({
           title: data.get("title"),
           slug: data.get("slug"),
+          repository,
+          migrateRepository,
         }),
       });
       onOpenChange(false);
@@ -455,6 +524,21 @@ function RenameDialog({
             required
           />
         </label>
+        <label className="field-label">
+          Source repository
+          <Input
+            name="repository"
+            type="url"
+            required={!!artifact?.source}
+            defaultValue={artifact?.repository ?? ""}
+            placeholder="Optional repository URL"
+          />
+        </label>
+        <p className="text-xs text-muted-foreground">
+          {artifact?.source
+            ? "Only change this URL when migrating the same repository. This updates every commit link."
+            : "Link a repository to require a clean Git commit on future revisions. Earlier files keep their original metadata."}
+        </p>
         {error && <p className="text-sm text-destructive">{error}</p>}
         <DialogFooter>
           <Button
@@ -2226,6 +2310,7 @@ export default function App({ offline }: { offline?: OfflineLibrary }) {
       {historyItem && (
         <Revisions
           download={offline?.download}
+          repository={historyItem.repository}
           id={historyItem.id}
           title={historyItem.title}
           api={api}

@@ -9,13 +9,20 @@ import {
 } from "./ui/dialog";
 
 interface Revision {
+  source?: { commit: string; dirty: false } | null;
   revision: number;
   filename: string;
   fileType: string;
   createdAt: string;
   sizeBytes: number;
 }
+function commitUrl(repository: string, commit: string) {
+  const gitlab = new URL(repository).hostname.split(".").includes("gitlab");
+  return repository + (gitlab ? "/-/commit/" : "/commit/") + commit;
+}
+
 export function Revisions({
+  repository,
   download,
   id,
   title,
@@ -23,6 +30,7 @@ export function Revisions({
   close,
   refresh,
 }: {
+  repository?: string | null;
   download?: (id: string, revision: number) => string;
   id: string;
   title: string;
@@ -112,6 +120,25 @@ export function Revisions({
                 {new Date(v.createdAt).toLocaleString()} ·{" "}
                 {v.sizeBytes.toLocaleString()} bytes
               </p>
+              {repository &&
+                (v.source ? (
+                  <p className="text-xs">
+                    <a
+                      className="underline font-mono"
+                      href={commitUrl(repository, v.source.commit)}
+                      target="_blank"
+                      rel="noreferrer"
+                      title={v.source.commit}
+                    >
+                      {v.source.commit.slice(0, 12)}
+                    </a>{" "}
+                    · Clean tree reported
+                  </p>
+                ) : (
+                  <p className="text-xs text-muted-foreground">
+                    No recorded commit
+                  </p>
+                ))}
             </div>
             {v.fileType !== "pdf" && (
               <Button
@@ -135,7 +162,12 @@ export function Revisions({
             {i !== 0 && (
               <Button
                 size="sm"
-                disabled={busy || !!download}
+                disabled={busy || !!download || (!!repository && !v.source)}
+                title={
+                  repository && !v.source
+                    ? "Restoring a linked artifact requires a recorded commit"
+                    : undefined
+                }
                 onClick={() => void action(v.revision, true)}
               >
                 Restore

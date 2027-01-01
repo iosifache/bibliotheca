@@ -51,6 +51,7 @@ The video starts in the offline demo, then switches to a live server. An agent p
 - **Publish privately.** Drop one or more HTML, Markdown, PNG, JPEG or PDF files into the library. Review titles and slugs before publishing. If some files fail, retry just those files.
 - **Browse like a filesystem.** Start at **Library** (`/`). Open nested folders, follow breadcrumbs, or search across folders by title, slug or text. Publish into the current folder and move or delete selected artifacts together.
 - **Review changes.** Open **Version history** to preview or download earlier files. Restore creates a new revision and keeps the intervening versions. The storage meter includes history.
+- **Trace a report to its code.** Optionally [link a Git repository](#git-provenance) and open the source commit for each revision from **Version history**. Guest links keep this metadata private.
 - **Control access.** Copy a private link for your own signed-in browser, or create a guest link with optional expiration and comments. **All shared** lists active links, expiry times and unread feedback. Moving an artifact preserves its links. Replacing or restoring it changes what guests see.
 - **Read on any screen.** Choose **System**, **Light** or **Dark** in **Settings → Appearance**. Your browser remembers the choice. Guest links follow the guest’s system theme. HTML runs in a sandbox, Markdown escapes raw HTML, and PDFs are download-only. A separate content hostname enables interactive HTML and text annotations. Historical previews disable scripts.
 
@@ -230,6 +231,38 @@ Use the artifact ID from `list` and the comment ID from `read_comments`. Agents 
 Send the bytes within an hour by `PUT` to the returned same-origin URL. Include `Content-Type: application/octet-stream`, the exact content length and the preparing client's bearer header.
 
 </details>
+
+### Git provenance
+
+Choose **Git source** when publishing or **Rename → Source repository** to link an existing artifact. Use the repository’s HTTP(S) web URL without credentials. Leave it blank for files unrelated to code.
+
+**Capture the commit before generating the file.** From a clean checkout with Git and jq installed, save the snapshot outside the working tree. This example generates a report from the captured commit even if `HEAD` moves.
+
+```bash
+set -e
+out=$(mktemp -d)
+bibliotheca source > "$out/source.json"
+commit=$(jq -r .commit "$out/source.json")
+git log -10 --format='- %s' "$commit" > "$out/changes.md"
+bibliotheca publish "$out/changes.md" --title "Recent changes" \
+  --repository https://github.com/owner/project --source "$out/source.json"
+```
+
+Replace the example URL with your repository. For each update, capture a fresh snapshot, regenerate the file, then run `bibliotheca replace "$id" "$out/changes.md" --source "$out/source.json"`. The capture command exits with an error for staged, unstaged or untracked changes. Uploads use the saved snapshot without reading Git again.
+
+**MCP agents** can use `bibliotheca source` without a token. Pass the resulting `source` object and `repository` to `publish` or `prepare_upload`. For `prepare_replace`, check `get_metadata` before generation and send only the new `source` alongside the file metadata.
+
+```json
+{
+  "repository": "https://github.com/owner/project",
+  "source": {
+    "commit": "74019229c17107574c0404f23ec20f1c42376f00",
+    "dirty": false
+  }
+}
+```
+
+Linked uploads require a full Git hash and an explicit clean-tree declaration. Bibliotheca trusts the publisher and never contacts the repository. Restoring a revision preserves its commit. Older revisions without a commit remain downloadable but cannot be restored while linked. After the first linked upload, changing the repository requires confirming a migration that updates all historical links.
 
 ## HTTP, TLS and reverse proxies
 

@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { once } from "node:events";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -110,4 +111,63 @@ it("reports invalid credentials and missing folders without changing the library
   expect((await run("ls")).folders).toMatchObject([{ path: "/Notes" }]);
   vi.stubEnv("BIBLIOTHECA_TOKEN", "invalid-fixture");
   await expect(run("list")).rejects.toThrow(/invalid_token/);
+});
+
+it("captures a clean worktree before generation and publishes the saved commit after HEAD moves", async () => {
+  const { run, dataDirectory } = await startLibrary();
+  const repo = await mkdtemp(join(tmpdir(), "source-repo-"));
+  onTestFinished(() => rm(repo, { recursive: true, force: true }));
+  const git = (...args: string[]) =>
+    execFileSync(
+      "git",
+      [
+        "-c",
+        "user.name=Test",
+        "-c",
+        "user.email=test@example.invalid",
+        "-c",
+        "commit.gpgsign=false",
+        ...args,
+      ],
+      { cwd: repo, encoding: "utf8" },
+    ).trim();
+  git("init", "-q");
+  await expect(run("source", repo)).rejects.toThrow(/commit/);
+  const tracked = join(repo, "source");
+  await writeFile(tracked, "version one");
+  await expect(run("source", repo)).rejects.toThrow(/commit/);
+  git("add", "source");
+  git("commit", "-qm", "first");
+  const snapshot = await run("source", repo);
+  expect(snapshot).toEqual({ commit: git("rev-parse", "HEAD"), dirty: false });
+  const record = join(dataDirectory, "source.json");
+  await writeFile(record, JSON.stringify(snapshot));
+  const report = join(dataDirectory, "report.md");
+  await writeFile(report, "# First");
+  await writeFile(join(repo, "untracked"), "new");
+  await expect(run("source", repo)).rejects.toThrow(/dirty/);
+  await rm(join(repo, "untracked"));
+  await writeFile(tracked, "version two");
+  await expect(run("source", repo)).rejects.toThrow(/dirty/);
+  git("add", "source");
+  await expect(run("source", repo)).rejects.toThrow(/dirty/);
+  git("commit", "-qm", "second");
+  const repository = "https://example.com/sample/report";
+  const { artifactId: id } = await run(
+    "publish",
+    report,
+    "--repository",
+    repository,
+    "--source",
+    record,
+  );
+  expect((await run("list")).artifacts).toMatchObject([
+    { id, repository, source: snapshot },
+  ]);
+  await expect(run("replace", id, report)).rejects.toThrow(/commit/);
+  const next = await run("source", repo);
+  expect(next.commit).not.toBe(snapshot.commit);
+  await writeFile(record, JSON.stringify(next));
+  await run("replace", id, report, "--source", record);
+  expect((await run("list")).artifacts).toMatchObject([{ id, source: next }]);
 });

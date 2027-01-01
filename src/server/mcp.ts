@@ -6,7 +6,7 @@ import { z } from "zod/v4";
 import type { AppConfig } from "./config.js";
 import type { ArtifactRepository } from "./artifacts.js";
 import type { AdminSessionService, CommentAccess } from "./auth.js";
-import { acceptedOrigins, serializeArtifact } from "./http.js";
+import { acceptedOrigins, serializePrivateArtifact } from "./http.js";
 import type { ExecutorUploadService } from "./uploads.js";
 
 import type { CommentRepository } from "./sharing.js";
@@ -52,6 +52,24 @@ function createServer(dependencies: McpDependencies): McpServer {
     version: project.version,
   });
 
+  const source = z
+    .object({
+      commit: z.string().describe("Full 40 or 64 hex digit Git commit ID"),
+      dirty: z
+        .boolean()
+        .describe(
+          "Must be false. Reject staged, unstaged and untracked changes.",
+        ),
+    })
+    .strict()
+    .optional();
+  const repository = z
+    .string()
+    .max(2048)
+    .optional()
+    .describe("Repository web URL. Requires source when set.");
+  const capture =
+    " For linked artifacts run bibliotheca source or git status --porcelain=v2 --branch --untracked-files=all --ignore-submodules=none before generation. Save the full commit and dirty flag. Stop if dirty. Submit that saved source even if HEAD moves before upload.";
   const path = z
     .string()
     .startsWith("/")
@@ -73,7 +91,7 @@ function createServer(dependencies: McpDependencies): McpServer {
         folders: artifacts.listFolders().filter((f) => f.parentId === id),
         artifacts: artifacts
           .listArtifacts({ folder: id ?? "unfiled" })
-          .map(serializeArtifact),
+          .map(serializePrivateArtifact),
       });
     },
   );
@@ -93,7 +111,7 @@ function createServer(dependencies: McpDependencies): McpServer {
     },
     async ({ id, folder }) =>
       result({
-        artifact: serializeArtifact(
+        artifact: serializePrivateArtifact(
           artifacts.updateArtifact(id, {
             folderId: artifacts.folderId(folder),
           }),
@@ -210,7 +228,7 @@ function createServer(dependencies: McpDependencies): McpServer {
               : folder,
           })
           .map((a) => ({
-            ...serializeArtifact(a),
+            ...serializePrivateArtifact(a),
             folderPath: a.folderId ? paths.get(a.folderId) : "/",
           })),
       });
@@ -250,7 +268,7 @@ function createServer(dependencies: McpDependencies): McpServer {
           : await artifacts.readArtifactRevision(id, revision);
       return result({
         artifact: {
-          ...serializeArtifact(selected.artifact),
+          ...serializePrivateArtifact(selected.artifact),
           revision: selected.revision,
         },
         revisions: artifacts.listArtifactRevisions(id),
@@ -285,7 +303,7 @@ function createServer(dependencies: McpDependencies): McpServer {
         );
       try {
         const artifact = artifacts.updateArtifact(id, { title, slug });
-        return result({ artifact: serializeArtifact(artifact) });
+        return result({ artifact: serializePrivateArtifact(artifact) });
       } catch (error) {
         return toolError(error, "rename_failed", "Artifact rename failed");
       }
@@ -323,6 +341,8 @@ function createServer(dependencies: McpDependencies): McpServer {
         sizeBytes: artifact.sizeBytes,
         sha256: artifact.sha256,
         revision: artifact.revision,
+        repository: artifact.repository,
+        source: artifact.source,
       });
     },
   );
@@ -332,8 +352,11 @@ function createServer(dependencies: McpDependencies): McpServer {
     {
       title: "Prepare executor upload",
       description:
-        "Prepare an idempotent, expiring PUT authenticated with the same bearer token for original artifact bytes.",
+        "Prepare an idempotent, expiring PUT authenticated with the same bearer token for original artifact bytes." +
+        capture,
       inputSchema: {
+        repository,
+        source,
         title: z.string().min(1).max(200),
         slug: z.string().min(1).max(100),
         filename: z.string().min(1).max(255),
@@ -368,8 +391,10 @@ function createServer(dependencies: McpDependencies): McpServer {
     {
       title: "Prepare artifact replacement",
       description:
-        "Prepare an idempotent PUT authenticated with the same bearer token that creates a new revision of an existing artifact. The existing slug and URL remain unchanged.",
+        "Prepare an idempotent PUT authenticated with the same bearer token that creates a new revision of an existing artifact. The existing slug and URL remain unchanged. Check get_metadata for the repository." +
+        capture,
       inputSchema: {
+        source,
         id: z.string().uuid(),
         filename: z.string().min(1).max(255),
         sizeBytes: z.number().int().positive(),
@@ -412,8 +437,11 @@ function createServer(dependencies: McpDependencies): McpServer {
     {
       title: "Publish private artifact",
       description:
-        "Create one private artifact. This operation never enables sharing.",
+        "Create one private artifact. This operation never enables sharing." +
+        capture,
       inputSchema: {
+        repository,
+        source,
         title: z.string().min(1).max(200),
         slug: z.string().min(1).max(100),
         filename: z.string().min(1).max(255),
@@ -422,7 +450,16 @@ function createServer(dependencies: McpDependencies): McpServer {
         folderId: z.string().uuid().nullable().optional(),
       },
     },
-    async ({ title, slug, filename, contentBase64, folderId, folder }) => {
+    async ({
+      title,
+      slug,
+      filename,
+      contentBase64,
+      folderId,
+      folder,
+      repository,
+      source,
+    }) => {
       if (!validBase64(contentBase64))
         return {
           isError: true,
@@ -435,6 +472,8 @@ function createServer(dependencies: McpDependencies): McpServer {
         };
       try {
         const artifact = await artifacts.createArtifact({
+          repository,
+          source,
           title,
           slug,
           folderId: destination(folder, folderId),
