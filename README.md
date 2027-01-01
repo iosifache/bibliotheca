@@ -20,11 +20,11 @@ Bibliotheca is a lightweight, self-hosted artifact server for HTML, Markdown, im
 
 **[Try the live demo](https://iosifache.github.io/bibliotheca/)** · [Standalone executable](#standalone-executable) · [Docker Compose](#docker-compose) · [CLI and MCP](#cli-and-mcp)
 
-[![A guest reviews an agent-published report and sees the revision through the original link](demo/assets/demo.webp)](demo/assets/demo.mp4)
+[![An agent updates a Git-linked architecture report, then a guest reviews a flight report through the same share link](demo/assets/demo.webp)](demo/assets/demo.mp4)
 
 ## Read-only demo
 
-[Open the live demo](https://iosifache.github.io/bibliotheca/) and select **Sign in** with the prefilled password (`bibliotheca-demo`). Explore the sample library, switch themes and try the interactive guides. Editing is disabled. Refresh to start over.
+[Open the live demo](https://iosifache.github.io/bibliotheca/) and select **Sign in** with the prefilled password (`bibliotheca-demo`). Explore the sample library, switch themes and try the interactive guides. You can inspect **Edit details** without changing the samples. Refresh to start over.
 
 <details>
 <summary>Run the demo offline</summary>
@@ -40,11 +40,12 @@ Open `dist/demo/index.html` in your browser.
 
 </details>
 
+- **Bibliotheca architecture** · Open **Version history** to compare HTTP previews [before](https://github.com/iosifache/bibliotheca/commit/ebf4504b9de8c7369b57f4ac35db8aad44bf0e08) and [after](https://github.com/iosifache/bibliotheca/commit/74019229c17107574c0404f23ec20f1c42376f00) the fix. The branch icon opens the current commit. Select the pencil to inspect the repository.
 - [Inside a language model](demo/examples/llm.html) · Select a token to explore attention, then change the output temperature.
 - [How TLS 1.3 works](demo/examples/tls.html) · Follow a browser and server through a handshake.
 - [Two catches, one flight](demo/examples/flight-16.md) · Open **Reports**, then select **Version history** to compare drafts or **Comments** to read the review.
 
-The video starts in the offline demo, then switches to a live server. An agent publishes into `/Reports`, the owner shares a draft for a week, and a guest reopens the same link after a revision.
+The video starts in the read-only demo, then switches to a live server. An agent publishes both architecture revisions over MCP, each with its own [Git snapshot](#git-provenance). The flight report shows how a guest can revisit the same link after an update, with no repository required.
 
 ## Features
 

@@ -1,3 +1,4 @@
+import { architecture } from "../demo/architecture.ts";
 import { chromium, expect } from "@playwright/test";
 import { pathToFileURL } from "node:url";
 import { resolve } from "node:path";
@@ -98,6 +99,51 @@ try {
     await expect(
       page.getByLabel("Folder for Inside a language model"),
     ).toBeDisabled();
+    const linked = page
+      .getByRole("row")
+      .filter({ hasText: architecture.title });
+    const [first, latest] = architecture.versions;
+    const commitUrl = (v) =>
+      architecture.repository + "/commit/" + v.source.commit;
+    const indicator = linked.getByRole("link", { name: /Git commit/ });
+    await expect(indicator).toBeInViewport();
+    await expect(indicator).toHaveAttribute("href", commitUrl(latest));
+    await button("Edit details for " + architecture.title).click();
+    await expect(page.getByLabel("Source repository")).toHaveValue(
+      architecture.repository,
+    );
+    for (const field of ["Source repository", "Title", "Slug"])
+      await expect(page.getByLabel(field, { exact: true })).toBeDisabled();
+    await expect(button("Save changes")).toBeDisabled();
+    await close.click();
+    await button("Version history for " + architecture.title).click();
+    for (const v of architecture.versions) {
+      await expect(
+        page
+          .getByRole("dialog")
+          .getByRole("link", { name: v.source.commit.slice(0, 12) }),
+      ).toHaveAttribute("href", commitUrl(v));
+    }
+    await expect(button("Restore")).toBeDisabled();
+    await button("Preview").last().click();
+    const historyFrame = page.frameLocator('iframe[title="Revision preview"]');
+    await expect(historyFrame.getByText(first.result)).toBeVisible();
+    await button("Preview").first().click();
+    await expect(historyFrame.getByText(latest.result)).toBeVisible();
+    await close.click();
+    await button(architecture.title).click();
+    const architectureFrame = page
+      .frameLocator('iframe[title^="Preview "]')
+      .frameLocator("#preview");
+    await expect(architectureFrame.getByText(latest.summary)).toBeVisible();
+    await architectureFrame.getByText("What happens on a guest link?").click();
+    await expect(architectureFrame.getByText(latest.guest)).toBeVisible();
+    expect(
+      await architectureFrame
+        .locator("body")
+        .evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+    ).toBe(true);
+    await close.click();
     await llm.click();
     const shell = page.frameLocator('iframe[title^="Preview "]');
     const frame = shell.frameLocator("#preview");

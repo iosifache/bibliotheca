@@ -471,11 +471,13 @@ function ReplaceDialog({
 
 function EditDetailsDialog({
   artifact,
+  readOnly,
   onOpenChange,
   api,
   onDone,
 }: {
   artifact: Artifact | null;
+  readOnly: boolean;
   onOpenChange: (value: boolean) => void;
   api: (path: string, options?: RequestInit) => Promise<unknown>;
   onDone: () => Promise<void>;
@@ -484,7 +486,7 @@ function EditDetailsDialog({
   const [error, setError] = useState("");
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!artifact) return;
+    if (!artifact || readOnly) return;
     const data = new FormData(event.currentTarget);
     const repository = String(data.get("repository") || "").trim() || null;
     const migrateRepository =
@@ -529,7 +531,7 @@ function EditDetailsDialog({
       description="Changing the slug changes the artifact URL. Existing content and revisions remain unchanged."
     >
       <form onSubmit={submit} className="grid gap-4">
-        <fieldset className="grid min-w-0 gap-3">
+        <fieldset disabled={readOnly} className="grid min-w-0 gap-3">
           <legend className="mb-3 font-semibold">General</legend>
           <label className="field-label">
             Title
@@ -551,7 +553,10 @@ function EditDetailsDialog({
             />
           </label>
         </fieldset>
-        <fieldset className="grid min-w-0 gap-2 border-t pt-3">
+        <fieldset
+          disabled={readOnly}
+          className="grid min-w-0 gap-2 border-t pt-3"
+        >
           <legend className="pr-2 font-semibold">Git provenance</legend>
           <label className="field-label">
             Source repository
@@ -578,7 +583,9 @@ function EditDetailsDialog({
           >
             Cancel
           </Button>
-          <Button disabled={busy}>{busy ? "Saving…" : "Save changes"}</Button>
+          <Button disabled={busy || readOnly}>
+            {busy ? "Saving…" : "Save changes"}
+          </Button>
         </DialogFooter>
       </form>
     </FormDialog>
@@ -2203,7 +2210,6 @@ export default function App({ offline }: { offline?: OfflineLibrary }) {
                             <Eye className="h-4 w-4" />
                           </Button>
                           <Button
-                            disabled={!!offline}
                             size="icon"
                             variant="ghost"
                             onClick={() => setEditingArtifact(artifact)}
@@ -2364,6 +2370,7 @@ export default function App({ offline }: { offline?: OfflineLibrary }) {
         />
       )}
       <EditDetailsDialog
+        readOnly={!!offline}
         artifact={editingArtifact}
         onOpenChange={(value) => !value && setEditingArtifact(null)}
         api={api}
