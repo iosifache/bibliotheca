@@ -1,3 +1,4 @@
+import { commitUrl } from "@/lib/git";
 import { currentTheme } from "@/lib/theme";
 import { useState, useEffect } from "react";
 import { Button } from "./ui/button";
@@ -16,11 +17,6 @@ interface Revision {
   createdAt: string;
   sizeBytes: number;
 }
-function commitUrl(repository: string, commit: string) {
-  const gitlab = new URL(repository).hostname.split(".").includes("gitlab");
-  return repository + (gitlab ? "/-/commit/" : "/commit/") + commit;
-}
-
 export function Revisions({
   repository,
   download,

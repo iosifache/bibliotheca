@@ -68,6 +68,16 @@ test("linked files require a clean commit and show the original source after res
   await dialog.getByRole("button", { name: "Publish privately" }).click();
   await expect(dialog).toHaveCount(0);
   const item = row(owner);
+  const indicator = item.getByRole("link", { name: /Git commit/ });
+  await expect(indicator).toBeVisible();
+  await expect(indicator).toHaveAttribute(
+    "href",
+    repository + "/-/commit/" + first,
+  );
+  await expect(indicator).toHaveAttribute(
+    "title",
+    `Git commit ${first.slice(0, 12)} · ${repository}`,
+  );
   await item.getByRole("button", { name: /Replace/ }).click();
   await expect(dialog.getByLabel("Source repository")).toHaveValue(repository);
   await expect(dialog.getByLabel("Git commit")).toHaveValue("");
@@ -80,6 +90,10 @@ test("linked files require a clean commit and show the original source after res
   await dialog.getByRole("checkbox").check();
   await dialog.getByText("Replace file").click();
   await expect(dialog).toHaveCount(0);
+  await expect(indicator).toHaveAttribute(
+    "href",
+    repository + "/-/commit/" + second,
+  );
   const history = item.getByRole("button", { name: /Version history/ });
   await history.click();
   const commit = (sha: string) =>
@@ -97,6 +111,11 @@ test("linked files require a clean commit and show the original source after res
   await expect(dialog).toHaveCount(0);
   await history.click();
   await expect(commit(first)).toHaveCount(2);
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await expect(indicator).toHaveAttribute(
+    "href",
+    repository + "/-/commit/" + first,
+  );
 });
 
 test("linking an existing file leaves earlier history unlinked and migrations require confirmation", async ({
@@ -104,13 +123,24 @@ test("linking an existing file leaves earlier history unlinked and migrations re
 }) => {
   const item = await publish(owner);
   const dialog = owner.getByRole("dialog");
-  const rename = item.getByRole("button", { name: /Rename/ });
+  const edit = item.getByRole("button", { name: /Edit details/ });
   const save = dialog.getByRole("button", { name: "Save changes" });
   const url = "https://github.com/team/project";
-  await rename.click();
+  await owner.setViewportSize({ width: 390, height: 844 });
+  const indicator = item.getByRole("link", { name: /Git repository/ });
+  await expect(indicator).toHaveCount(0);
+  await edit.click();
+  await expect(dialog).toHaveAccessibleName("Edit details");
+  await expect(dialog.getByRole("group", { name: "General" })).toBeVisible();
+  await expect(
+    dialog.getByRole("group", { name: "Git provenance" }),
+  ).toBeVisible();
   await dialog.getByLabel("Source repository").fill(url);
   await save.click();
   await expect(dialog).toHaveCount(0);
+  await expect(indicator).toBeVisible();
+  await expect(indicator).toHaveAttribute("href", url);
+  await expect(indicator).toBeInViewport();
   await item.getByRole("button", { name: /Replace/ }).click();
   await dialog.getByLabel("New file").setInputFiles({
     name: "new.md",
@@ -122,7 +152,7 @@ test("linking an existing file leaves earlier history unlinked and migrations re
   await dialog.getByRole("checkbox").check();
   await dialog.getByText("Replace file").click();
   await expect(dialog).toHaveCount(0);
-  await rename.click();
+  await edit.click();
   await dialog
     .getByLabel("Source repository")
     .fill("https://code.example.com/new/team");

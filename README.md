@@ -234,7 +234,7 @@ Send the bytes within an hour by `PUT` to the returned same-origin URL. Include 
 
 ### Git provenance
 
-Choose **Git source** when publishing or **Rename → Source repository** to link an existing artifact. Use the repository’s HTTP(S) web URL without credentials. Leave it blank for files unrelated to code.
+Choose **Git source** when publishing or **Edit details → Git provenance → Source repository** to link an existing artifact. Use the repository’s HTTP(S) web URL without credentials. Leave it blank for files unrelated to code. The branch icon beside a linked artifact’s title opens its current commit, or the repository if no commit has been recorded yet.
 
 **Capture the commit before generating the file.** From a clean checkout with Git and jq installed, save the snapshot outside the working tree. This example generates a report from the captured commit even if `HEAD` moves.
 
